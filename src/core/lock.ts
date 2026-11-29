@@ -107,9 +107,21 @@ export function withLock<T>(name: string, fn: () => T): T {
  */
 export async function withLockAsync<T>(name: string, fn: () => Promise<T>): Promise<T> {
   const release = acquireLock(name);
+  // A slow fetch or push can outlive LOCK_STALE_MS; keep the timestamp fresh so other
+  // processes don't treat the lock as stale and take it over while it is still held.
+  const pidFile = path.join(lockDir(), `${name}.lock`, "pid");
+  const lease = setInterval(() => {
+    try {
+      fs.writeFileSync(pidFile, JSON.stringify({ pid: process.pid, ts: Date.now() }));
+    } catch {
+      // Non-critical: worst case the lock is seen as stale later
+    }
+  }, LOCK_STALE_MS / 4);
+  lease.unref();
   try {
     return await fn();
   } finally {
+    clearInterval(lease);
     release();
   }
 }

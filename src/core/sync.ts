@@ -353,13 +353,24 @@ export async function syncRemoveShared(relPaths: string[], sessionIds: string[])
   await withLockAsync(SYNC_LOCK, async () => {
     await ensureCtxflowBranchUnlocked();
     const git = syncGit();
-    await git.raw(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...relPaths]);
-    if (await git.hasStagedChanges()) {
-      await commit(git, `cleanup: remove ${relPaths.length} stale entries`);
-    }
-    if (await hasSyncRemote()) {
+    const remote = await hasSyncRemote();
+    // Integrate first so the removal is committed on top of the current remote state.
+    // Integration can fall back to a hard reset (e.g. after a teammate compacted the
+    // branch), which would drop a removal committed earlier; if one is lost anyway,
+    // it is re-applied and pushed again.
+    if (remote) await integrateRemote(git, sessionIds);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await git.raw(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...relPaths]);
+      for (const f of relPaths) fs.rmSync(path.join(ctxflowDir(), f), { force: true });
+      if (await git.hasStagedChanges()) {
+        await commit(git, `cleanup: remove ${relPaths.length} stale entries`);
+      }
+      if (!remote) return;
       await pushUnlocked(sessionIds);
+      const tracked = (await git.raw(["ls-files", "--", ...relPaths])).trim();
+      if (!tracked) return;
     }
+    throw new Error("cleanup could not be published; run it again");
   });
 }
 

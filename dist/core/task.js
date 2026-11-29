@@ -344,7 +344,17 @@ export function updateHeartbeat(sessionId, minIntervalMs = 0) {
         saveWorker(worker);
     });
 }
-export function addFileChange(sessionId, filePath, summary) {
+/** Change a worker's status under its lock, so a concurrent heartbeat update can't undo it. */
+export function setWorkerStatus(sessionId, status) {
+    withLock(`worker-${sessionId}`, () => {
+        const worker = getWorker(sessionId);
+        if (!worker || worker.status === status)
+            return;
+        worker.status = status;
+        saveWorker(worker);
+    });
+}
+export function addFileChange(sessionId, filePath, summary, status) {
     const maxFiles = loadConfig().maxFilesTouched;
     // Normalize to relative path from project root to avoid leaking absolute paths
     let relativePath;
@@ -376,6 +386,8 @@ export function addFileChange(sessionId, filePath, summary) {
         if (worker.files_touched.length > maxFiles) {
             worker.files_touched = worker.files_touched.slice(-maxFiles);
         }
+        if (status)
+            worker.status = status;
         saveWorker(worker);
     });
 }

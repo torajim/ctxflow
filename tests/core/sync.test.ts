@@ -16,7 +16,7 @@ import {
   getWorker,
   addFileChange,
 } from "../../src/core/task.js";
-import { fullSync, ensureCtxflowBranch } from "../../src/core/sync.js";
+import { fullSync, ensureCtxflowBranch, syncRemoveShared } from "../../src/core/sync.js";
 import { generateContext } from "../../src/core/context.js";
 import { resetConfigCache } from "../../src/core/config.js";
 
@@ -134,6 +134,31 @@ describe("ctxflow branch sync", () => {
     setProjectRoot(b);
     await fullSync([jimin.sessionId]);
     expect(getWorker(stefano.sessionId)?.files_touched.map((f) => f.path)).toContain("a.ts");
+  });
+
+  it("publishes cleanup removals so teammates and fresh clones stop receiving them", async () => {
+    const a = makeClone("a");
+    const b = makeClone("b");
+    const stefano = startWorker(a, "stefano");
+    await fullSync([stefano.sessionId]);
+    const jimin = startWorker(b, "jimin");
+    await fullSync([jimin.sessionId]);
+    expect(getWorker(stefano.sessionId)).not.toBeNull();
+
+    // b cleans up stefano's (stale) worker
+    fs.unlinkSync(path.join(b, ".ctxflow", "workers", `${stefano.sessionId}.json`));
+    await syncRemoveShared([`workers/${stefano.sessionId}.json`], [jimin.sessionId]);
+
+    const remoteFiles = git(root, "--git-dir", remote, "ls-tree", "-r", "--name-only", "ctxflow");
+    expect(remoteFiles).not.toContain(`workers/${stefano.sessionId}.json`);
+    expect(remoteFiles).toContain(`workers/${jimin.sessionId}.json`);
+
+    // A fresh clone never sees it
+    const c = makeClone("c");
+    setProjectRoot(c);
+    ensureDirs();
+    await fullSync([]);
+    expect(listWorkers().map((w) => w.name)).toEqual(["jimin"]);
   });
 
   it("never pushes local-only state", async () => {

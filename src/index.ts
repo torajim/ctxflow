@@ -19,6 +19,7 @@ import {
   listWorkers,
   getTaskParticipants,
   addFileChange,
+  setWorkerStatus,
   createSession,
   getSession,
   getCurrentSessionId,
@@ -30,14 +31,24 @@ import {
   clearCurrentSession,
   bindClaudeSession,
 } from "./core/task.js";
-import { hasGitRemote, ensureCtxflowBranch, isGitRepo, initGitWithRemote, syncPush, syncPull } from "./core/sync.js";
+import {
+  hasGitRemote,
+  ensureCtxflowBranch,
+  isGitRepo,
+  initGitWithRemote,
+  syncPush,
+  syncPull,
+  syncRemoveShared,
+} from "./core/sync.js";
 import { logDebug } from "./core/log.js";
-import { generateContext } from "./core/context.js";
+import { generateContext, generateSessionStartContext } from "./core/context.js";
+import { readSyncStatus } from "./core/sync-status.js";
 import path from "node:path";
 import {
   ensureDirs,
   daemonPidFile,
   contextFile,
+  ctxflowDir,
   getProjectRoot,
   findProjectRoot,
   setProjectRoot,
@@ -49,7 +60,7 @@ const program = new Command();
 program
   .name("ctxflow")
   .description("Real-time context synchronization for collaborative vibe coding")
-  .version("0.1.0");
+  .version(readPackageVersion());
 
 // Default command: interactive flow
 program
@@ -242,14 +253,29 @@ program
     console.log(chalk.bold("\nctxflow status\n"));
     console.log(`  Daemon: ${running ? chalk.green("running") : chalk.red("stopped")}`);
 
+    const sync = readSyncStatus();
+    if (!(await hasGitRemote())) {
+      console.log(`  Sync: ${chalk.yellow("no git remote (local only)")}`);
+    } else if (!sync) {
+      console.log(`  Sync: ${chalk.gray("no sync yet")}`);
+    } else if (sync.last_error) {
+      const since = sync.last_success ? `last success ${formatTimeAgo(new Date(sync.last_success))}` : "never succeeded";
+      console.log(`  Sync: ${chalk.red("failing")} (${since})`);
+      console.log(chalk.red(`    ${sync.last_error}`));
+    } else {
+      console.log(`  Sync: ${chalk.green("ok")} (${formatTimeAgo(new Date(sync.last_attempt))})`);
+    }
+
     const sessions = listSessions();
     if (sessions.length === 0) {
       console.log(chalk.gray("  No active sessions.\n"));
     } else {
+      // Effective status: a worker whose heartbeat stopped shows as disconnected
+      const workers = new Map(listWorkers().map((w) => [w.session_id, w]));
       console.log(`  Sessions: ${sessions.length}`);
       for (const s of sessions) {
         const task = getTask(s.task_id);
-        const worker = getWorker(s.session_id);
+        const worker = workers.get(s.session_id);
         const status = worker?.status ?? "unknown";
         const statusColor = status === "working" ? chalk.green : status === "idle" ? chalk.yellow : chalk.red;
         const name = worker?.name ?? s.name;
@@ -378,42 +404,38 @@ program
   .action(async () => {
     try {
     ensureDirs();
-    let cleaned = 0;
+    await refreshFromRemote();
+    const removed: string[] = [];
+    const remove = (file: string): void => {
+      try {
+        fs.unlinkSync(path.join(ctxflowDir(), file));
+        removed.push(file);
+      } catch { /* already gone */ }
+    };
 
-    // Remove disconnected workers without active sessions
-    const workers = listWorkers();
-    const sessions = listSessions();
-    const activeSessionIds = new Set(sessions.map((s) => s.session_id));
-
-    const paths = await import("./core/paths.js");
-    for (const worker of workers) {
+    // Remove disconnected workers without active local sessions
+    const activeSessionIds = new Set(listSessions().map((s) => s.session_id));
+    for (const worker of listWorkers()) {
       if (worker.status === "disconnected" && !activeSessionIds.has(worker.session_id)) {
-        // Re-check worker status before deleting to avoid TOCTOU race
-        const current = getWorker(worker.session_id);
-        if (current && current.status === "disconnected") {
-          try {
-            fs.unlinkSync(paths.workerFile(worker.session_id));
-            cleaned++;
-          } catch { /* ignore */ }
-          try {
-            fs.unlinkSync(paths.contextFile(worker.session_id));
-          } catch { /* ignore */ }
-        }
+        remove(`workers/${worker.session_id}.json`);
+        remove(`context/${worker.session_id}.md`);
       }
     }
 
     // Remove done tasks with no active participants
-    const tasks = listTasks();
-    for (const task of tasks) {
-      if (task.status === "done") {
-        const participants = getTaskParticipants(task.id);
-        const hasActive = participants.some((p) => p.status === "working" || p.status === "idle");
-        if (!hasActive) {
-          try {
-            fs.unlinkSync(paths.taskFile(task.id));
-            cleaned++;
-          } catch { /* ignore */ }
-        }
+    for (const task of listTasks()) {
+      if (task.status !== "done") continue;
+      const hasActive = getTaskParticipants(task.id).some((p) => p.status === "working" || p.status === "idle");
+      if (!hasActive) remove(`tasks/${task.id}.json`);
+    }
+
+    const cleaned = removed.filter((f) => !f.startsWith("context/")).length;
+    // Publish the removals; otherwise the next sync brings them right back
+    if (removed.length > 0 && (await hasGitRemote())) {
+      try {
+        await syncRemoveShared(removed, [...activeSessionIds]);
+      } catch (err) {
+        console.error(chalk.yellow(`Removed locally, but publishing the cleanup failed: ${err instanceof Error ? err.message : String(err)}`));
       }
     }
 
@@ -497,15 +519,10 @@ program
     const sessionId = getCurrentSessionId(hookInput.session_id);
     if (!sessionId) return;
 
-    const filename = filePath.split("/").pop() ?? filePath;
-    addFileChange(sessionId, filePath, `+modified ${filename}`);
-
-    // Mark worker as actively working on file edit
-    const worker = getWorker(sessionId);
-    if (worker && worker.status !== "working") {
-      worker.status = "working";
-      saveWorker(worker);
-    }
+    // Record relative to the project root: a relative tool path is relative to Claude's
+    // cwd, which may be a subdirectory. Editing also marks the worker as working, in the
+    // same locked update so the daemon's heartbeat can't overwrite it.
+    addFileChange(sessionId, relative, `+modified ${nodePath.basename(resolvedPath)}`, "working");
     } catch {
       // Silently exit — cwd may not exist or no session active
     }
@@ -520,7 +537,16 @@ program
       if (!useExistingProjectRoot()) return;
       const hookInput = await readHookInput();
       // Resolving records the binding for this Claude session
-      getCurrentSessionId(hookInput.session_id);
+      const sessionId = getCurrentSessionId(hookInput.session_id);
+      if (!sessionId || !getWorker(sessionId)) return;
+      process.stdout.write(
+        JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: "SessionStart",
+            additionalContext: generateSessionStartContext(sessionId),
+          },
+        }),
+      );
     } catch {
       // Silently exit — cwd may not exist or no session active
     }
@@ -537,11 +563,7 @@ program
       const sessionId = getCurrentSessionId(hookInput.session_id);
       if (!sessionId) return;
 
-      const worker = getWorker(sessionId);
-      if (!worker) return;
-
-      worker.status = "idle";
-      saveWorker(worker);
+      setWorkerStatus(sessionId, "idle");
     } catch {
       // Silently exit — cwd may not exist or no session active
     }
@@ -777,6 +799,15 @@ function printSessionInstructions(sessionId: string): void {
 
 // --- Helpers ---
 
+function readPackageVersion(): string {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf-8"));
+    return typeof pkg.version === "string" ? pkg.version : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 function formatTimeAgo(date: Date): string {
   const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
   if (seconds < 10) return "just now";
@@ -877,7 +908,10 @@ function readStdin(): Promise<string> {
 
     process.stdin.on("data", onData);
     process.stdin.on("end", onEnd);
-    setTimeout(() => finish(data), 100);
+    // Claude Code closes stdin right after writing the hook input, so this only bounds
+    // manual runs where stdin is an open pipe. Too short a wait drops session_id on a
+    // loaded machine, and the hook then falls back to the project-wide session.
+    setTimeout(() => finish(data), 1000);
   });
 }
 

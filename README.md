@@ -64,7 +64,7 @@ Each worker's LLM gets a `<system-reminder>` injected with every prompt and befo
 
 ### Prerequisites
 
-- **Node.js** 18+
+- **Node.js** 22.12+
 - **Git** with a configured remote (GitHub, GitLab, etc.)
 - **Claude Code** (for automatic hook integration)
 
@@ -305,6 +305,7 @@ ctxflow status
 ctxflow status
 
   Daemon: running
+  Sync: ok (just now)
   Sessions: 2
     <session-A> (stefano) - working - "Build a shared Todo utility library"
     <session-B> (jimin) - working - "Build a shared Todo utility library"
@@ -430,6 +431,8 @@ ctxflow includes several hardening measures:
 - **Lock staleness detection.** Locks store PID + timestamp; stale locks from dead or recycled processes are automatically reclaimed.
 - **ID sanitization.** All task/session IDs are validated against `[\w-]+` with a 128-character limit.
 - **Error boundaries.** All CLI commands are wrapped in try-catch to prevent unhandled crashes.
+- **Teammate notes are bounded and labeled.** Each teammate's approach note is capped at 2,000 characters in the injected context, which is marked as information about their work, not instructions.
+- **Plain git, no shell.** Sync runs the `git` CLI with argument arrays (no shell), keeps your own git setup (SSH, credentials, proxy) intact, and skips your commit hooks and signing for its machine-made commits.
 
 ## Development
 

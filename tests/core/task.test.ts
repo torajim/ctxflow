@@ -16,6 +16,7 @@ import {
   createWorker,
   updateHeartbeat,
   addFileChange,
+  setWorkerStatus,
   getTaskParticipants,
   getActiveWorkers,
   createSession,
@@ -249,6 +250,32 @@ describe("addFileChange", () => {
     const worker = getWorker("sess-prune");
     expect(worker!.files_touched.length).toBeLessThanOrEqual(50);
     expect(worker!.files_touched[worker!.files_touched.length - 1].path).toBe("src/file59.ts");
+  });
+});
+
+describe("worker status updates", () => {
+  it("addFileChange can mark the worker working in the same update", () => {
+    const w = createWorker("stefano", "mac", "t1", "sess-st");
+    w.status = "idle";
+    saveWorker(w);
+    addFileChange("sess-st", "src/a.ts", "+a", "working");
+    const worker = getWorker("sess-st")!;
+    expect(worker.status).toBe("working");
+    expect(worker.files_touched[0].path).toBe("src/a.ts");
+  });
+
+  it("setWorkerStatus keeps the rest of the worker intact", () => {
+    createWorker("stefano", "mac", "t1", "sess-st2");
+    addFileChange("sess-st2", "src/a.ts", "+a");
+    setWorkerStatus("sess-st2", "idle");
+    const worker = getWorker("sess-st2")!;
+    expect(worker.status).toBe("idle");
+    expect(worker.files_touched).toHaveLength(1);
+  });
+
+  it("setWorkerStatus ignores unknown workers", () => {
+    setWorkerStatus("ghost", "idle");
+    expect(getWorker("ghost")).toBeNull();
   });
 });
 

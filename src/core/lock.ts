@@ -102,6 +102,19 @@ export function withLock<T>(name: string, fn: () => T): T {
 }
 
 /**
+ * Async variant: the lock is held until the returned promise settles. Not reentrant,
+ * so a locked function must not call another function that takes the same lock.
+ */
+export async function withLockAsync<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  const release = acquireLock(name);
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+/**
  * Non-busy sleep using Atomics.wait (blocks thread without CPU spin).
  */
 function sleepSync(ms: number): void {

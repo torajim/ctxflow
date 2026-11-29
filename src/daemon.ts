@@ -9,6 +9,7 @@ import { hasGitRemote, ensureCtxflowBranch, fullSync } from "./core/sync.js";
 import { daemonPidFile, daemonLockFile } from "./core/paths.js";
 import { logDebug } from "./core/log.js";
 import { loadConfig } from "./core/config.js";
+import { recordSyncResult } from "./core/sync-status.js";
 
 let syncTimeout: ReturnType<typeof setTimeout> | null = null;
 let syncing = false;
@@ -129,8 +130,11 @@ async function syncLoop(): Promise<void> {
 
     await ensureCtxflowBranch();
     await fullSync(sessionIds);
+    recordSyncResult(null);
   } catch (err) {
-    logDebug(`sync error: ${err instanceof Error ? err.message : String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    logDebug(`sync error: ${message}`);
+    recordSyncResult(message);
   } finally {
     syncing = false;
     scheduleNextSync();

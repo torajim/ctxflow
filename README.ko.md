@@ -64,7 +64,7 @@ Stefano의 Claude가 먼저 `src/types.ts`에 `Todo { id, title, done, priority,
 
 ### 사전 요구사항
 
-- **Node.js** 18+
+- **Node.js** 22.12+
 - **Git** (원격 리포지토리 설정 필요 — GitHub, GitLab 등)
 - **Claude Code** (자동 훅 연동)
 
@@ -305,6 +305,7 @@ ctxflow status
 ctxflow status
 
   Daemon: running
+  Sync: ok (just now)
   Sessions: 2
     <session-A> (stefano) - working - "Todo 유틸리티 라이브러리 만들기"
     <session-B> (jimin) - working - "Todo 유틸리티 라이브러리 만들기"
@@ -430,6 +431,8 @@ ctxflow에는 다음과 같은 보안 강화 조치가 포함되어 있습니다
 - **Lock 만료 감지.** Lock에 PID + 타임스탬프를 저장하며, 죽거나 재활용된 프로세스의 오래된 lock을 자동 회수합니다.
 - **ID 위생 처리.** 모든 태스크/세션 ID는 `[\w-]+` 패턴과 128자 제한으로 검증됩니다.
 - **에러 경계.** 모든 CLI 명령이 try-catch로 감싸져 예상치 못한 크래시를 방지합니다.
+- **팀원 노트 크기 제한과 구분 표기.** 주입되는 팀원 접근 방식 노트는 1인당 2,000자로 제한되며, 지시가 아니라 상대 작업에 대한 정보라고 표시됩니다.
+- **셸 없이 git 직접 실행.** 동기화는 `git` CLI를 인자 배열로 실행하고(셸 미사용), 사용자의 git 설정(SSH, 인증, 프록시)은 그대로 쓰며, 자동 생성 커밋에는 사용자의 커밋 훅과 서명을 적용하지 않습니다.
 
 ## 개발
 

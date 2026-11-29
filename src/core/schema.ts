@@ -5,7 +5,7 @@ export const TaskSchema = z.object({
   id: z.string(),
   description: z.string(),
   created_by: z.string(),
-  created_at: z.string().datetime(),
+  created_at: z.iso.datetime(),
   status: z.enum(["active", "done"]),
 });
 export type Task = z.infer<typeof TaskSchema>;
@@ -14,7 +14,7 @@ export type Task = z.infer<typeof TaskSchema>;
 export const FileChangeSchema = z.object({
   path: z.string(),
   summary: z.string(),
-  updated_at: z.string().datetime(),
+  updated_at: z.iso.datetime(),
 });
 export type FileChange = z.infer<typeof FileChangeSchema>;
 
@@ -24,8 +24,8 @@ export const WorkerSchema = z.object({
   session_id: z.string(),
   machine: z.string(),
   task_id: z.string().nullable(),
-  joined_at: z.string().datetime(),
-  last_heartbeat: z.string().datetime(),
+  joined_at: z.iso.datetime(),
+  last_heartbeat: z.iso.datetime(),
   status: z.enum(["working", "idle", "disconnected"]),
   files_touched: z.array(FileChangeSchema),
 });
@@ -37,7 +37,7 @@ export const SessionSchema = z.object({
   name: z.string(),
   task_id: z.string(),
   daemon_pid: z.number().nullable(),
-  created_at: z.string().datetime(),
+  created_at: z.iso.datetime(),
 });
 export type Session = z.infer<typeof SessionSchema>;
 

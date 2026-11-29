@@ -1,9 +1,14 @@
 import path from "node:path";
 import fs from "node:fs";
-import { simpleGit } from "simple-git";
+import { Git } from "./git.js";
 import { ctxflowDir, getProjectRoot } from "./paths.js";
 import { logDebug } from "./log.js";
 import { loadConfig } from "./config.js";
+import { withLockAsync } from "./lock.js";
+// The daemon and CLI commands (join, list, stop, cleanup) can sync at the same moment.
+// Two processes initializing or rebasing the one sync repository at once corrupt it,
+// so every public entry point below runs under this lock.
+const SYNC_LOCK = "sync-repo";
 const BRANCH = "ctxflow";
 const SYNC_DIR = ".sync";
 const INIT_MARKER = "ctxflow-initialized";
@@ -16,6 +21,7 @@ const LOCAL_ONLY_PATTERNS = [
     "/current-session",
     "/daemon.pid",
     "/daemon.lock/",
+    "/sync-status.json",
     "/debug.log*",
     "*.tmp.*",
 ];
@@ -23,43 +29,35 @@ function syncGitDir() {
     return path.join(ctxflowDir(), SYNC_DIR);
 }
 function mainGit() {
-    return simpleGit(getProjectRoot());
+    return new Git(getProjectRoot());
 }
 function syncGit() {
-    // simple-git's env() replaces the whole child environment, so PATH/HOME must be carried over.
     // GIT_WORK_TREE is required: with only GIT_DIR set, `git init` creates a bare repository.
-    return simpleGit({ baseDir: ctxflowDir(), binary: "git" }).env({
-        ...process.env,
-        GIT_DIR: syncGitDir(),
-        GIT_WORK_TREE: ctxflowDir(),
-    });
+    // Sync commits (and rebases) are machine-made: keep the user's global commit hooks and
+    // signing setup out of them, since a prompt or a failing hook would stall the daemon.
+    return new Git(ctxflowDir(), { GIT_DIR: syncGitDir(), GIT_WORK_TREE: ctxflowDir() }, { "core.hooksPath": path.join(syncGitDir(), "no-hooks"), "commit.gpgsign": "false" });
 }
 export async function isGitRepo() {
-    try {
-        await mainGit().revparse(["--git-dir"]);
-        return true;
-    }
-    catch {
-        return false;
-    }
+    return mainGit().succeeds(["rev-parse", "--git-dir"]);
 }
 export async function initGitWithRemote(remoteUrl) {
     const git = mainGit();
     if (!(await isGitRepo())) {
-        await git.init();
+        await git.raw(["init"]);
     }
-    try {
-        await git.addRemote("origin", remoteUrl);
+    if (remoteUrl.startsWith("-")) {
+        throw new Error(`Invalid remote URL: ${remoteUrl}`);
     }
-    catch {
-        // Remote 'origin' may already exist — update it
-        await git.remote(["set-url", "origin", remoteUrl]);
+    if ((await git.remoteNames()).includes("origin")) {
+        await git.raw(["remote", "set-url", "origin", remoteUrl]);
+    }
+    else {
+        await git.raw(["remote", "add", "origin", remoteUrl]);
     }
 }
 export async function hasGitRemote() {
     try {
-        const remotes = await mainGit().getRemotes();
-        return remotes.length > 0;
+        return (await mainGit().remoteNames()).length > 0;
     }
     catch {
         return false;
@@ -67,8 +65,7 @@ export async function hasGitRemote() {
 }
 async function hasSyncRemote() {
     try {
-        const remotes = await syncGit().getRemotes();
-        return remotes.length > 0;
+        return (await syncGit().remoteNames()).length > 0;
     }
     catch {
         return false;
@@ -76,49 +73,35 @@ async function hasSyncRemote() {
 }
 export async function getRemoteUrl() {
     try {
-        const remotes = await mainGit().getRemotes(true);
-        const origin = remotes.find((r) => r.name === "origin");
-        return origin?.refs?.fetch ?? null;
+        return (await mainGit().raw(["remote", "get-url", "origin"])).trim() || null;
     }
     catch {
         return null;
     }
 }
 async function hasLocalCommits(git) {
-    try {
-        await git.revparse(["--verify", "HEAD"]);
-        return true;
-    }
-    catch {
-        return false;
-    }
+    return git.succeeds(["rev-parse", "--verify", "-q", "HEAD"]);
 }
 async function remoteBranchExists(git) {
-    try {
-        await git.revparse(["--verify", `refs/remotes/origin/${BRANCH}`]);
-        return true;
-    }
-    catch {
-        return false;
-    }
+    return git.succeeds(["rev-parse", "--verify", "-q", `refs/remotes/origin/${BRANCH}`]);
 }
 async function initSyncRepo() {
     const gitDir = syncGitDir();
     fs.mkdirSync(gitDir, { recursive: true });
     const git = syncGit();
-    await git.init();
-    await git.addConfig("core.bare", "false");
+    await git.raw(["init", "-q"]);
+    await git.raw(["config", "core.bare", "false"]);
     await git.raw(["symbolic-ref", "HEAD", `refs/heads/${BRANCH}`]);
     // Sync commits are machine-generated; don't depend on the user's global identity.
-    await git.addConfig("user.name", "ctxflow");
-    await git.addConfig("user.email", "ctxflow@localhost");
+    await git.raw(["config", "user.name", "ctxflow"]);
+    await git.raw(["config", "user.email", "ctxflow@localhost"]);
     fs.mkdirSync(path.join(gitDir, "info"), { recursive: true });
     fs.writeFileSync(path.join(gitDir, "info", "exclude"), LOCAL_ONLY_PATTERNS.join("\n") + "\n");
     const remoteUrl = await getRemoteUrl();
     if (remoteUrl) {
-        await git.addRemote("origin", remoteUrl);
+        await git.raw(["remote", "add", "origin", remoteUrl]);
         try {
-            await git.fetch("origin", BRANCH);
+            await git.raw(["fetch", "-q", "origin", BRANCH]);
             await adoptRemoteHistory(git);
         }
         catch {
@@ -128,6 +111,9 @@ async function initSyncRepo() {
     fs.writeFileSync(path.join(gitDir, INIT_MARKER), new Date().toISOString());
 }
 export async function ensureCtxflowBranch() {
+    await withLockAsync(SYNC_LOCK, ensureCtxflowBranchUnlocked);
+}
+async function ensureCtxflowBranchUnlocked() {
     const gitDir = syncGitDir();
     if (fs.existsSync(path.join(gitDir, INIT_MARKER)))
         return;
@@ -147,11 +133,14 @@ export async function ensureCtxflowBranch() {
  * then materialize the files that only exist remotely (other workers' state).
  */
 async function adoptRemoteHistory(git) {
-    await git.raw(["reset", `origin/${BRANCH}`]);
+    await git.raw(["reset", "-q", `origin/${BRANCH}`]);
     const missing = (await git.raw(["ls-files", "--deleted"])).split("\n").filter(Boolean);
     if (missing.length > 0) {
         await git.raw(["checkout", "--", ...missing]);
     }
+}
+async function commit(git, message) {
+    await git.raw(["commit", "-q", "--no-verify", "-m", message]);
 }
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -170,18 +159,20 @@ async function commitLocalState(git, sessionIds) {
     }
     const existing = filesToStage.filter((f) => fs.existsSync(path.join(ctxflowDir(), f)));
     if (existing.length > 0) {
-        await git.add(existing);
+        await git.raw(["add", "--", ...existing]);
     }
-    const status = await git.status();
-    if (status.staged.length > 0) {
-        await git.commit(`sync: ${sessionIds.join(",")} @ ${new Date().toISOString()}`);
+    if (await git.hasStagedChanges()) {
+        await commit(git, `sync: ${sessionIds.join(",")} @ ${new Date().toISOString()}`);
     }
 }
 export async function syncPush(sessionIds) {
+    await withLockAsync(SYNC_LOCK, () => pushUnlocked(sessionIds));
+}
+async function pushUnlocked(sessionIds) {
     const config = loadConfig();
     const maxRetries = config.pushMaxRetries;
     const baseMs = config.pushRetryBaseMs;
-    await ensureCtxflowBranch();
+    await ensureCtxflowBranchUnlocked();
     const git = syncGit();
     await commitLocalState(git, sessionIds);
     if (!(await hasSyncRemote()))
@@ -194,7 +185,7 @@ export async function syncPush(sessionIds) {
         return;
     for (let attempt = 0; attempt < maxRetries; attempt++) {
         try {
-            await git.push("origin", `HEAD:refs/heads/${BRANCH}`);
+            await git.raw(["push", "-q", "origin", `HEAD:refs/heads/${BRANCH}`]);
             await compactHistoryIfNeeded(git, config.maxSyncCommits);
             return;
         }
@@ -209,7 +200,7 @@ export async function syncPush(sessionIds) {
             }
         }
     }
-    logDebug(`push failed after ${maxRetries} attempts`);
+    throw new Error(`push failed after ${maxRetries} attempts (see .ctxflow/debug.log)`);
 }
 /**
  * Bring local branch up to date with origin/ctxflow.
@@ -218,7 +209,7 @@ export async function syncPush(sessionIds) {
  */
 async function integrateRemote(git, sessionIds) {
     try {
-        await git.fetch("origin", BRANCH);
+        await git.raw(["fetch", "-q", "origin", BRANCH]);
     }
     catch (err) {
         logDebug(`fetch failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -234,12 +225,12 @@ async function integrateRemote(git, sessionIds) {
     // to rebase onto and the remote state is taken directly.
     if (await sharesHistoryWithRemote(git)) {
         try {
-            await git.rebase(["--autostash", `origin/${BRANCH}`]);
+            await git.raw(["rebase", "-q", "--autostash", `origin/${BRANCH}`]);
             return;
         }
         catch (rebaseErr) {
             logDebug(`rebase failed, resetting to remote and keeping owned files: ${rebaseErr instanceof Error ? rebaseErr.message : String(rebaseErr)}`);
-            await git.rebase(["--abort"]).catch(() => undefined);
+            await git.raw(["rebase", "--abort"]).catch(() => undefined);
         }
     }
     else {
@@ -249,7 +240,7 @@ async function integrateRemote(git, sessionIds) {
 }
 async function sharesHistoryWithRemote(git) {
     try {
-        // No common ancestor exits 1 with empty output, which simple-git does not always treat as an error.
+        // No common ancestor: exit 1 with empty output.
         return (await git.raw(["merge-base", "HEAD", `origin/${BRANCH}`])).trim().length > 0;
     }
     catch {
@@ -284,7 +275,7 @@ async function resetToRemoteKeepingLocal(git, sessionIds) {
                 localTasks.set(`tasks/${name}`, content);
         }
     }
-    await git.raw(["reset", "--hard", `origin/${BRANCH}`]);
+    await git.raw(["reset", "-q", "--hard", `origin/${BRANCH}`]);
     const write = (f, content) => {
         const full = path.join(ctxflowDir(), f);
         fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -307,27 +298,66 @@ async function compactHistoryIfNeeded(git, maxCommits) {
     const count = parseInt((await git.raw(["rev-list", "--count", "HEAD"])).trim(), 10);
     if (!(count > maxCommits))
         return;
-    const pushed = (await git.revparse(["HEAD"])).trim();
+    const pushed = (await git.raw(["rev-parse", "HEAD"])).trim();
     const compacted = (await git.raw(["commit-tree", "HEAD^{tree}", "-m", `ctxflow: compact ${count} sync commits`])).trim();
     try {
-        await git.push([
+        await git.raw([
+            "push",
+            "-q",
             "origin",
             `${compacted}:refs/heads/${BRANCH}`,
             `--force-with-lease=refs/heads/${BRANCH}:${pushed}`,
         ]);
-        await git.raw(["reset", "--soft", compacted]);
-        await git.fetch("origin", BRANCH);
+        await git.raw(["reset", "-q", "--soft", compacted]);
+        await git.raw(["fetch", "-q", "origin", BRANCH]);
         logDebug(`compacted ${count} sync commits into ${compacted.slice(0, 8)}`);
     }
     catch (err) {
         logDebug(`history compaction skipped: ${err instanceof Error ? err.message : String(err)}`);
     }
 }
-export async function syncPull(sessionIds = []) {
-    await ensureCtxflowBranch();
-    if (!(await hasSyncRemote()))
+/**
+ * Record the removal of shared files (e.g. by `ctxflow cleanup`) on the ctxflow branch.
+ * Deleting them only from the working tree is not enough: they are never staged as
+ * deletions, so teammates and fresh clones would keep receiving them.
+ */
+export async function syncRemoveShared(relPaths, sessionIds) {
+    if (relPaths.length === 0)
         return;
-    await integrateRemote(syncGit(), sessionIds);
+    await withLockAsync(SYNC_LOCK, async () => {
+        await ensureCtxflowBranchUnlocked();
+        const git = syncGit();
+        const remote = await hasSyncRemote();
+        // Integrate first so the removal is committed on top of the current remote state.
+        // Integration can fall back to a hard reset (e.g. after a teammate compacted the
+        // branch), which would drop a removal committed earlier; if one is lost anyway,
+        // it is re-applied and pushed again.
+        if (remote)
+            await integrateRemote(git, sessionIds);
+        for (let attempt = 0; attempt < 3; attempt++) {
+            await git.raw(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...relPaths]);
+            for (const f of relPaths)
+                fs.rmSync(path.join(ctxflowDir(), f), { force: true });
+            if (await git.hasStagedChanges()) {
+                await commit(git, `cleanup: remove ${relPaths.length} stale entries`);
+            }
+            if (!remote)
+                return;
+            await pushUnlocked(sessionIds);
+            const tracked = (await git.raw(["ls-files", "--", ...relPaths])).trim();
+            if (!tracked)
+                return;
+        }
+        throw new Error("cleanup could not be published; run it again");
+    });
+}
+export async function syncPull(sessionIds = []) {
+    await withLockAsync(SYNC_LOCK, async () => {
+        await ensureCtxflowBranchUnlocked();
+        if (!(await hasSyncRemote()))
+            return;
+        await integrateRemote(syncGit(), sessionIds);
+    });
 }
 /** Commit local state, integrate teammates' changes, and push. */
 export async function fullSync(sessionIds) {

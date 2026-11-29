@@ -393,10 +393,21 @@ export function updateHeartbeat(sessionId: string, minIntervalMs = 0): void {
   });
 }
 
+/** Change a worker's status under its lock, so a concurrent heartbeat update can't undo it. */
+export function setWorkerStatus(sessionId: string, status: Worker["status"]): void {
+  withLock(`worker-${sessionId}`, () => {
+    const worker = getWorker(sessionId);
+    if (!worker || worker.status === status) return;
+    worker.status = status;
+    saveWorker(worker);
+  });
+}
+
 export function addFileChange(
   sessionId: string,
   filePath: string,
   summary: string,
+  status?: Worker["status"],
 ): void {
   const maxFiles = loadConfig().maxFilesTouched;
 
@@ -427,6 +438,7 @@ export function addFileChange(
     if (worker.files_touched.length > maxFiles) {
       worker.files_touched = worker.files_touched.slice(-maxFiles);
     }
+    if (status) worker.status = status;
     saveWorker(worker);
   });
 }

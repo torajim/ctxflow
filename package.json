@@ -1,6 +1,6 @@
 {
   "name": "ctxflow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Real-time context synchronization for collaborative vibe coding",
   "type": "module",
   "bin": {
@@ -16,18 +16,26 @@
     "test": "vitest run",
     "test:watch": "vitest"
   },
-  "keywords": ["collaboration", "context", "sync", "claude", "vibe-coding"],
+  "keywords": [
+    "collaboration",
+    "context",
+    "sync",
+    "claude",
+    "vibe-coding"
+  ],
   "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "dependencies": {
-    "chalk": "^5.4.1",
-    "commander": "^13.1.0",
-    "nanoid": "^5.1.2",
-    "simple-git": "^3.27.0",
-    "zod": "^3.24.2"
+    "chalk": "^6.0.1",
+    "commander": "^15.1.0",
+    "nanoid": "^6.0.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.13.5",
-    "typescript": "^5.7.3",
-    "vitest": "^3.0.7"
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

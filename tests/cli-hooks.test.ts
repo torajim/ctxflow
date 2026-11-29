@@ -11,8 +11,10 @@ import { setProjectRoot, ensureDirs } from "../src/core/paths.js";
 import { createTask, createSession, createWorker, getWorker } from "../src/core/task.js";
 
 const repoRoot = path.resolve(__dirname, "..");
-const viteNode = path.join(repoRoot, "node_modules", ".bin", "vite-node");
-const entry = path.join(repoRoot, "src", "index.ts");
+// Run the CLI as compiled JavaScript, like the installed binary. The build lives under
+// node_modules so the compiled files still resolve the project's dependencies.
+const buildDir = path.join(repoRoot, "node_modules", ".cache", "ctxflow-cli-test");
+const entry = path.join(buildDir, "index.js");
 
 let tmpDir: string;
 let mySession: string;
@@ -21,7 +23,7 @@ function runHook(args: string[], cwd: string, input: object, env: Record<string,
   const cleanEnv = { ...process.env };
   delete cleanEnv.CLAUDE_PROJECT_DIR;
   delete cleanEnv.CLAUDE_CODE_SESSION_ID;
-  return execFileSync(viteNode, ["--root", repoRoot, entry, "--", ...args], {
+  return execFileSync(process.execPath, [entry, ...args], {
     timeout: 30_000,
     cwd,
     input: JSON.stringify(input),
@@ -31,6 +33,12 @@ function runHook(args: string[], cwd: string, input: object, env: Record<string,
 }
 
 beforeAll(() => {
+  fs.rmSync(buildDir, { recursive: true, force: true });
+  execFileSync(
+    path.join(repoRoot, "node_modules", ".bin", "tsc"),
+    ["-p", repoRoot, "--outDir", buildDir, "--declaration", "false", "--sourceMap", "false"],
+    { stdio: "pipe" },
+  );
   tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ctxflow-cli-hooks-")));
   setProjectRoot(tmpDir);
   ensureDirs();
@@ -95,5 +103,26 @@ describe("UserPromptSubmit", () => {
   it("keeps PreToolUse as the default event name", () => {
     const out = runHook(["context", "--format", "hook"], tmpDir, { hook_event_name: "PreToolUse" });
     expect(JSON.parse(out).hookSpecificOutput.hookEventName).toBe("PreToolUse");
+  });
+});
+
+describe("SessionStart", () => {
+  it("tells the model who it is and where to keep its approach notes", () => {
+    const out = runHook(["on-session-start"], tmpDir, { hook_event_name: "SessionStart", session_id: "claude-e2e-1" });
+    const parsed = JSON.parse(out);
+    expect(parsed.hookSpecificOutput.hookEventName).toBe("SessionStart");
+    const ctx: string = parsed.hookSpecificOutput.additionalContext;
+    expect(ctx).toContain('as stefano on the task "Todo app"');
+    expect(ctx).toContain(`.ctxflow/context/${mySession}.md`);
+    expect(ctx).toContain("jimin");
+  });
+
+  it("stays silent outside a ctxflow project", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "ctxflow-outside-"));
+    try {
+      expect(runHook(["on-session-start"], outside, { session_id: "claude-e2e-2" })).toBe("");
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

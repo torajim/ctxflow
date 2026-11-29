@@ -18,21 +18,63 @@ When multiple developers vibe-code on the same project with LLM assistants, each
 
 ## See It in Action
 
-Real screenshots from two separate clones of one repo, each running its own Claude Code session. Neither side has pulled the other's code. All they share is ctxflow's sync branch.
+Three everyday situations on a small team app ([`demo/teamtodo`](demo/teamtodo): an HTTP API, SQLite and a web client). In each one, Stefano and Jimin work in **separate clones**, each with their own Claude Code session, on two branches that a lead merges at the end. Neither side pulls the other's code while working.
 
-Stefano's Claude has already written `src/types.ts` with a `Todo { id, title, done, priority, due? }` model. Jimin then asks their own Claude to write a formatter and to "define whatever Todo type you need". Instead of inventing a second, slightly different `Todo`, it copies Stefano's exact shape, since `src/types.ts` is not in Jimin's checkout yet, and notes that it should switch to Stefano's import after the merge:
+We ran every scenario twice with the same prompts: once with plain git, once with ctxflow. Everything below is a real, unedited capture from those runs.
 
-<p align="center"><img src="docs/assets/screenshots/1-reuse-teammate-type.png" alt="Jimin's Claude explains it matched Stefano's Todo shape because ctxflow showed Stefano building it in src/types.ts" width="820" /></p>
+| Situation | Plain git | With ctxflow |
+|---|---|---|
+| 1. Backend moves login from cookies to JWT while the web client is being written | Merges cleanly. **Login is broken**: every call after login gets `401` | Client was written for JWT from the start. Login works |
+| 2. One person renames a DB column while another writes a report on that table | Merges cleanly. **The report crashes**: `no such column: t.user_id` | Report follows the new column name. Works on the merged schema |
+| 3. Both add rate limiting to the same API | Two competing `src/rateLimit.js` files. **3 files in conflict** | Separate modules, same `createServer` options shape. **1 two-line conflict**; keeping both lines passes all 15 tests |
 
-Later Stefano asks Claude to rename `done` to `completed`. It makes the change, and it also knows that this breaks code on Jimin's machine that it has never seen:
+### 1. Auth contract change: cookies → JWT
 
-<p align="center"><img src="docs/assets/screenshots/2-breaking-change-warning.png" alt="Stefano's Claude warns that renaming done to completed will break jimin's formatter" width="820" /></p>
+Stefano switches the API from a session cookie to JWT `Bearer` tokens for an upcoming mobile app. At the same time Jimin asks Claude to write the web client, "based on how the server in `src/` handles auth". Jimin's checkout still has the cookie server.
 
-A few seconds later, Jimin asks a quick question. Claude answers without running a single tool, and it already knows about the rename:
+**Plain git.** Jimin's Claude reads the cookie code and builds a cookie client. Git sees two unrelated files and merges without a word. The bug shows up only when someone logs in:
 
-<p align="center"><img src="docs/assets/screenshots/3-teammate-gets-the-news.png" alt="Jimin's Claude reports Stefano's breaking rename and offers to apply it" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-plain-lead.png" alt="After merging, git reports no conflicts but the web client gets 401 not logged in" width="820" /></p>
 
-Nobody sent a message. The [Demo Walkthrough](#demo-walkthrough) shows a simpler version of this in a single working tree. To recreate these exact screens, clone the repo twice from one remote, start with a `Todo` that uses `done`, and rename it once the second clone has joined.
+**With ctxflow.** Jimin's Claude sees Stefano's note about the switch, even though the code isn't in Jimin's checkout, and writes the client against the new contract:
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-jimin.png" alt="Jimin's Claude explains it used JWT Bearer tokens because Stefano's shared notes say the API is switching to JWT" width="820" /></p>
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-lead.png" alt="After merging, the web client logs in and loads todos" width="820" /></p>
+
+### 2. Schema change: `user_id` → `owner_id`
+
+Stefano renames `todos.user_id` to `owner_id` (with a migration). Meanwhile Jimin asks for a weekly completion report written as one SQL query over `users` and `todos`.
+
+**Plain git.** The report is written against `user_id`, which no longer exists after the merge:
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-plain-lead.png" alt="After merging, the weekly report fails with no such column: t.user_id" width="820" /></p>
+
+**With ctxflow.** Jimin's Claude knows about the rename before it lands:
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-jimin.png" alt="Jimin's Claude says stefano's notes report the column rename and makes the report work with owner_id" width="820" /></p>
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-lead.png" alt="After merging, the weekly report runs on the merged schema" width="820" /></p>
+
+One leftover: for the period before the rename lands, Jimin's Claude also added a fallback and a test that renames the column by hand. After the merge that test fails because the column is already renamed (6 of 7 tests pass). Its summary had already said the fallback should be removed once the rename is merged.
+
+### 3. Duplicate work: rate limiting
+
+A security review asks Stefano to rate-limit failed logins. The same day, Jimin is asked to add API-wide rate limiting before opening the API to partners.
+
+**Plain git.** Both Claudes create `src/rateLimit.js` with different designs and both rewire `src/server.js`:
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-plain-lead.png" alt="git merge reports conflicts in src/rateLimit.js, src/server.js and test/rateLimit.test.js" width="820" /></p>
+
+**With ctxflow.** Jimin's Claude sees Stefano's limiter and the new `createServer` options shape, keeps its own module separate, and uses the same shape:
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-jimin.png" alt="Jimin's Claude explains it matched Stefano's createServer options shape so the merge only needs one line combined" width="820" /></p>
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-lead.png" alt="git merge reports a single conflict in src/server.js" width="820" /></p>
+
+The remaining conflict is the import list and the `createServer` signature. Keeping both sides gives `{ loginLimiter, rateLimiter }`, and all 15 tests pass.
+
+Nobody sent a message in any of these runs. To reproduce them, see [`demo/scenarios`](demo/scenarios). The [Demo Walkthrough](#demo-walkthrough) below is a shorter single-folder version.
 
 ## Features
 

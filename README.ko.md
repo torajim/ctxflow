@@ -18,21 +18,63 @@
 
 ## 실제 동작 화면
 
-같은 저장소를 두 곳에 클론하고 각자 Claude Code를 실행해서 찍은 실제 화면입니다. 서로의 코드는 pull하지 않았고, 공유하는 것은 ctxflow 동기화 브랜치뿐입니다.
+작은 팀 앱([`demo/teamtodo`](demo/teamtodo): HTTP API, SQLite, 웹 클라이언트)에서 흔히 겪는 세 가지 상황입니다. 각 상황에서 Stefano와 Jimin은 **서로 다른 클론**에서 각자 Claude Code로 작업하고, 마지막에 리드가 두 브랜치를 머지합니다. 작업 중에는 서로의 코드를 pull하지 않습니다.
 
-Stefano의 Claude가 먼저 `src/types.ts`에 `Todo { id, title, done, priority, due? }` 모델을 만들었습니다. 이어서 Jimin이 자기 Claude에게 포매터를 만들고 "필요한 Todo 타입은 알아서 정의하라"고 시켰습니다. Claude는 비슷하지만 다른 `Todo`를 하나 더 만드는 대신 Stefano의 모양을 그대로 따랐습니다. `src/types.ts`가 아직 Jimin 쪽에 없으니 같은 모양의 사본을 두고, 머지한 뒤에는 Stefano의 타입을 import하라고 남겼습니다.
+모든 시나리오를 같은 프롬프트로 두 번씩 돌렸습니다. 한 번은 git만으로, 한 번은 ctxflow와 함께입니다. 아래 화면은 모두 그 실행에서 그대로 캡처한 것입니다.
 
-<p align="center"><img src="docs/assets/screenshots/1-reuse-teammate-type.png" alt="Jimin의 Claude가 ctxflow로 Stefano의 Todo 모양을 보고 그대로 맞췄다고 설명하는 화면" width="820" /></p>
+| 상황 | git만 사용 | ctxflow 사용 |
+|---|---|---|
+| 1. 웹 클라이언트를 만드는 동안 백엔드가 로그인을 쿠키에서 JWT로 변경 | 충돌 없이 머지됨. **로그인 불가**: 로그인 후 모든 요청이 `401` | 처음부터 JWT 기준으로 클라이언트 작성. 로그인 정상 |
+| 2. 한 명이 DB 컬럼 이름을 바꾸는 동안 다른 사람이 그 테이블로 리포트 작성 | 충돌 없이 머지됨. **리포트 실행 실패**: `no such column: t.user_id` | 바뀐 컬럼 이름을 따라 작성. 머지된 스키마에서 정상 동작 |
+| 3. 두 사람이 같은 API에 각자 요청 제한(rate limit) 추가 | 같은 이름의 `src/rateLimit.js`가 두 개. **파일 3개 충돌** | 모듈은 분리하고 `createServer` 옵션 모양을 맞춤. **두 줄짜리 충돌 1곳**, 양쪽을 살리면 테스트 15개 모두 통과 |
 
-이후 Stefano가 자기 Claude에게 `done`을 `completed`로 바꾸라고 합니다. Claude는 변경을 마친 뒤, 한 번도 본 적 없는 Jimin 쪽 코드가 이 변경으로 깨진다는 사실까지 짚어 줍니다.
+### 1. 인증 계약 변경: 쿠키 → JWT
 
-<p align="center"><img src="docs/assets/screenshots/2-breaking-change-warning.png" alt="Stefano의 Claude가 done을 completed로 바꾸면 jimin의 포매터가 깨진다고 경고하는 화면" width="820" /></p>
+Stefano는 곧 나올 모바일 앱 때문에 API 인증을 세션 쿠키에서 JWT `Bearer` 토큰으로 바꿉니다. 같은 시각 Jimin은 Claude에게 웹 클라이언트를 만들어 달라고 하면서 "`src/` 서버의 인증 방식을 참고하라"고 합니다. Jimin의 체크아웃에는 아직 쿠키 서버가 있습니다.
 
-몇 초 뒤 Jimin이 짧게 물어봅니다. Claude는 도구를 하나도 쓰지 않고 답하는데도 이미 이름 변경을 알고 있습니다.
+**git만 사용.** Jimin의 Claude는 쿠키 코드를 읽고 쿠키 기반 클라이언트를 만듭니다. git 입장에서는 서로 다른 파일이라 아무 말 없이 머지됩니다. 문제는 누군가 로그인할 때 드러납니다.
 
-<p align="center"><img src="docs/assets/screenshots/3-teammate-gets-the-news.png" alt="Jimin의 Claude가 Stefano의 필드 이름 변경을 알리고 반영하겠냐고 묻는 화면" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-plain-lead.png" alt="머지 후 git은 충돌이 없다고 하지만 웹 클라이언트가 401 not logged in을 받는 화면" width="820" /></p>
 
-누구도 메시지를 보내지 않았습니다. [데모 실행 가이드](#데모-실행-가이드)는 작업 폴더 하나로 이를 단순화한 버전입니다. 위 화면을 그대로 재현하려면 같은 원격에서 저장소를 두 번 클론하고, `done` 필드를 쓰는 `Todo`로 시작한 뒤 두 번째 클론이 참여한 다음에 이름을 바꾸면 됩니다.
+**ctxflow 사용.** 코드는 Jimin 쪽에 아직 없지만, Jimin의 Claude가 Stefano의 변경 메모를 보고 새 계약에 맞춰 클라이언트를 작성합니다.
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-jimin.png" alt="Jimin의 Claude가 Stefano의 공유 메모에 JWT로 바뀐다고 되어 있어 Bearer 토큰 방식으로 만들었다고 설명하는 화면" width="820" /></p>
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-lead.png" alt="머지 후 웹 클라이언트가 로그인하고 할 일 목록을 불러오는 화면" width="820" /></p>
+
+### 2. 스키마 변경: `user_id` → `owner_id`
+
+Stefano는 `todos.user_id`를 `owner_id`로 바꿉니다(마이그레이션 포함). 그 사이 Jimin은 `users`와 `todos`를 SQL 한 번으로 묶는 주간 완료율 리포트를 요청합니다.
+
+**git만 사용.** 리포트가 `user_id` 기준으로 작성되어, 머지 후에는 없는 컬럼을 찾습니다.
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-plain-lead.png" alt="머지 후 주간 리포트가 no such column: t.user_id로 실패하는 화면" width="820" /></p>
+
+**ctxflow 사용.** 이름 변경이 머지되기도 전에 Jimin의 Claude가 이미 알고 있습니다.
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-jimin.png" alt="Jimin의 Claude가 stefano의 메모에서 컬럼 이름 변경을 보고 owner_id에 맞춰 리포트를 작성했다고 설명하는 화면" width="820" /></p>
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-lead.png" alt="머지 후 주간 리포트가 정상 실행되는 화면" width="820" /></p>
+
+남은 부분도 하나 있습니다. 이름 변경이 머지되기 전 기간을 위해 Jimin의 Claude가 대체 처리와 함께 컬럼 이름을 직접 바꾸는 테스트를 넣었는데, 머지 후에는 이미 이름이 바뀌어 있어 그 테스트 하나가 실패합니다(7개 중 6개 통과). Claude는 요약에서 이름 변경이 머지되면 대체 처리를 지우라고 미리 적어 두었습니다.
+
+### 3. 중복 작업: 요청 제한
+
+보안 검토 결과 Stefano는 로그인 실패 횟수 제한을 맡습니다. 같은 날 Jimin은 파트너에게 API를 열기 전에 API 전체 요청 제한을 넣으라는 요청을 받습니다.
+
+**git만 사용.** 두 Claude가 각자 다른 설계로 `src/rateLimit.js`를 만들고, 둘 다 `src/server.js`를 고칩니다.
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-plain-lead.png" alt="git merge가 src/rateLimit.js, src/server.js, test/rateLimit.test.js에서 충돌을 보고하는 화면" width="820" /></p>
+
+**ctxflow 사용.** Jimin의 Claude는 Stefano의 제한 모듈과 바뀐 `createServer` 옵션 모양을 보고, 모듈은 따로 두되 같은 모양을 따릅니다.
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-jimin.png" alt="Jimin의 Claude가 Stefano의 createServer 옵션 모양에 맞췄으니 머지 때 한 줄만 합치면 된다고 설명하는 화면" width="820" /></p>
+
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-lead.png" alt="git merge가 src/server.js 한 곳에서만 충돌을 보고하는 화면" width="820" /></p>
+
+남은 충돌은 import 목록과 `createServer` 시그니처입니다. 양쪽을 모두 살려 `{ loginLimiter, rateLimiter }`로 합치면 테스트 15개가 모두 통과합니다.
+
+어느 실행에서도 두 사람은 메시지를 주고받지 않았습니다. 직접 재현하려면 [`demo/scenarios`](demo/scenarios)를 보세요. 아래 [데모 실행 가이드](#데모-실행-가이드)는 폴더 하나로 줄인 간단한 버전입니다.
 
 ## 특징
 

@@ -1,0 +1,11 @@
+{
+  "name": "teamtodo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Team todo app: HTTP API (node:http) + SQLite (node:sqlite) + web client",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test --no-warnings"
+  }
+}

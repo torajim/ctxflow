@@ -57,6 +57,14 @@ import {
   setProjectRoot,
 } from "./core/paths.js";
 import { installHooks, ensureGitignore } from "./hooks.js";
+import {
+  findTeamRoot,
+  initTeam,
+  joinNudge,
+  pluginProvidesHooks,
+  DEFAULT_MARKETPLACE_REPO,
+  TEAM_MARKER as TEAM_MARKER_NAME,
+} from "./team.js";
 
 const program = new Command();
 
@@ -639,19 +647,20 @@ program
   .description("Bind a starting Claude Code session to this terminal's ctxflow session")
   .action(async () => {
     try {
-      if (!useExistingProjectRoot()) return;
       const hookInput = await readHookInput();
-      // Resolving records the binding for this Claude session
-      const sessionId = getCurrentSessionId(hookInput.session_id);
-      if (!sessionId || !getWorker(sessionId)) return;
-      process.stdout.write(
-        JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: "SessionStart",
-            additionalContext: generateSessionStartContext(sessionId),
-          },
-        }),
-      );
+      const hasProject = useExistingProjectRoot();
+      if (hasProject) {
+        // Resolving records the binding for this Claude session
+        const sessionId = getCurrentSessionId(hookInput.session_id);
+        if (sessionId && getWorker(sessionId)) {
+          writeSessionStartContext(generateSessionStartContext(sessionId));
+          return;
+        }
+      }
+      // Not joined yet. In a repository the team opted in, ask Claude to join for the user.
+      if (!findTeamRoot(process.env.CLAUDE_PROJECT_DIR || process.cwd())) return;
+      const team = hasProject ? generateContext(null, "hook") : "";
+      writeSessionStartContext(team ? `${joinNudge()}\n\n${team}` : joinNudge());
     } catch {
       // Silently exit — cwd may not exist or no session active
     }
@@ -677,6 +686,35 @@ program
     }
   });
 
+// ctxflow init
+program
+  .command("init")
+  .description("Set this repository up for the team: commit the files it writes, and teammates join through the Claude Code plugin")
+  .option("--marketplace <owner/repo>", "GitHub repository that hosts the ctxflow plugin marketplace", DEFAULT_MARKETPLACE_REPO)
+  .action(async (opts: { marketplace: string }) => {
+    try {
+      if (!/^[\w.-]+\/[\w.-]+$/.test(opts.marketplace)) {
+        console.error(chalk.red(`Invalid --marketplace: ${opts.marketplace} (expected owner/repo)`));
+        process.exit(1);
+      }
+      const root = (await gitToplevel()) ?? process.cwd();
+      setProjectRoot(root);
+      const result = initTeam(root, opts.marketplace);
+      ensureGitignore();
+      const rel = (p: string): string => path.relative(root, p);
+      console.log(chalk.green("\nctxflow is set up for this repository.\n"));
+      console.log(`  ${rel(result.settingsFile)}  ${chalk.dim("enables the ctxflow plugin for everyone who opens the repo in Claude Code")}`);
+      console.log(`  ${rel(result.markerFile)}  ${chalk.dim(result.createdMarker ? "created; marks the repo as a ctxflow team repo" : "already present")}`);
+      console.log(`  .gitignore  ${chalk.dim("keeps local .ctxflow/ state out of git")}\n`);
+      console.log(chalk.cyan("Commit and push these files:"));
+      console.log(chalk.dim(`  git add .claude/settings.json ${TEAM_MARKER_NAME} .gitignore && git commit -m "Use ctxflow" && git push\n`));
+      console.log(chalk.dim("Teammates clone, run `claude`, trust the folder and accept the plugin install. Claude joins ctxflow for them.\n"));
+    } catch (err) {
+      console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`));
+      process.exit(1);
+    }
+  });
+
 // ctxflow debug-hooks
 program
   .command("debug-hooks")
@@ -686,19 +724,21 @@ program
       ensureDirs();
 
       const settingsFile = path.join(getProjectRoot(), ".claude", "settings.local.json");
-      if (!fs.existsSync(settingsFile)) {
+      if (pluginProvidesHooks(getProjectRoot())) {
+        console.log(chalk.green("✓ Hooks come from the ctxflow Claude Code plugin"));
+      } else if (!fs.existsSync(settingsFile)) {
         console.log(chalk.red("✗ No .claude/settings.local.json found"));
-        console.log(chalk.dim("  Run 'ctxflow start' or 'ctxflow join' to install hooks."));
+        console.log(chalk.dim("  Install the ctxflow plugin, or run 'ctxflow start' or 'ctxflow join' to install hooks."));
         return;
-      }
-      console.log(chalk.green("✓ .claude/settings.local.json exists"));
-
-      const settings = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-      const preHooks = settings?.hooks?.PreToolUse;
-      if (preHooks?.some((h: { hooks: { command: string }[] }) => h.hooks?.some((hh: { command: string }) => hh.command.includes("ctxflow context")))) {
-        console.log(chalk.green("✓ PreToolUse hook installed"));
       } else {
-        console.log(chalk.red("✗ PreToolUse hook not found"));
+        console.log(chalk.green("✓ .claude/settings.local.json exists"));
+        const settings = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
+        const preHooks = settings?.hooks?.PreToolUse;
+        if (preHooks?.some((h: { hooks: { command: string }[] }) => h.hooks?.some((hh: { command: string }) => hh.command.includes("ctxflow context")))) {
+          console.log(chalk.green("✓ PreToolUse hook installed"));
+        } else {
+          console.log(chalk.red("✗ PreToolUse hook not found"));
+        }
       }
 
       const sessionId = getCurrentSessionId();
@@ -898,6 +938,13 @@ function bindInvokingClaudeSession(sessionId: string): void {
 }
 
 function printSessionInstructions(sessionId: string): void {
+  if (process.env.CLAUDE_CODE_SESSION_ID) {
+    // Run by Claude itself (e.g. joining on the user's behalf): this output is what it reads.
+    console.log(
+      `Keep teammates in step: write your approach and any interface you change (routes, request/response shapes, DB columns, exported functions) to .ctxflow/context/${sessionId}.md now, in a few lines, and update it whenever that changes.\n`,
+    );
+    return;
+  }
   console.log(chalk.cyan("Session auto-saved. Hooks will pick it up automatically."));
   if (!process.env.CLAUDE_CODE_SESSION_ID) {
     console.log(chalk.dim("Start `claude` in this terminal now: each new Claude session claims the latest unclaimed ctxflow session."));
@@ -908,6 +955,8 @@ function printSessionInstructions(sessionId: string): void {
 // --- Helpers ---
 
 function readPackageVersion(): string {
+  // The plugin ships a single bundled file with the version baked in.
+  if (process.env.CTXFLOW_VERSION) return process.env.CTXFLOW_VERSION;
   try {
     const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf-8"));
     return typeof pkg.version === "string" ? pkg.version : "unknown";
@@ -926,7 +975,28 @@ function formatTimeAgo(date: Date): string {
   return `${hours}h ago`;
 }
 
+function writeSessionStartContext(context: string): void {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context },
+    }),
+  );
+}
+
+async function gitToplevel(): Promise<string | null> {
+  try {
+    const { execFileSync } = await import("node:child_process");
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 function promptInput(prompt: string): Promise<string> {
+  // Claude's Bash tool has no terminal to answer from; fail instead of waiting forever.
+  if (!process.stdin.isTTY) {
+    return Promise.reject(new Error(`${prompt.replace(/:\s*$/, "")} (needs an interactive terminal)`));
+  }
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,

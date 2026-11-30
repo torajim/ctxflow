@@ -1,0 +1,13 @@
+{
+  "name": "ctxflow",
+  "description": "ctxflow: real-time context sync for teams vibe-coding with Claude Code",
+  "owner": { "name": "torajim" },
+  "plugins": [
+    {
+      "name": "ctxflow",
+      "source": "./plugin",
+      "description": "Share live context between teammates' Claude Code sessions so their work doesn't diverge.",
+      "category": "collaboration"
+    }
+  ]
+}

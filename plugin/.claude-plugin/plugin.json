@@ -1,0 +1,9 @@
+{
+  "name": "ctxflow",
+  "description": "Share live context between teammates' Claude Code sessions: who is working on what, their approach notes and the files they touched, injected before every prompt and tool call.",
+  "author": { "name": "torajim" },
+  "homepage": "https://github.com/torajim/ctxflow",
+  "repository": "https://github.com/torajim/ctxflow",
+  "license": "MIT",
+  "keywords": ["collaboration", "context", "sync", "team"]
+}

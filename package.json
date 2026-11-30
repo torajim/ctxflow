@@ -10,11 +10,12 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc && chmod +x dist/index.js",
+    "build": "tsc && chmod +x dist/index.js && node scripts/build-plugin.mjs",
     "dev": "tsc --watch",
     "start": "node dist/index.js",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:plugin": "node scripts/build-plugin.mjs"
   },
   "keywords": [
     "collaboration",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

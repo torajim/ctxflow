@@ -6,7 +6,6 @@
 
 | Command | Description |
 |---------|-------------|
-| `ctxflow` | Interactive flow: show active tasks, join or create |
 | `ctxflow start <description>` | Create a new task and begin working |
 | `ctxflow join <task-id>` | Join an existing active task |
 | `ctxflow list` | List all active tasks and participants |
@@ -20,7 +19,7 @@
 | `ctxflow init [--marketplace <owner/repo>]` | Set the repository up for the team: writes `.claude/settings.json`, `ctxflow.config.json` and a `.gitignore` entry |
 | `ctxflow debug-hooks` | Verify hook setup and preview injected context |
 
-With the plugin, Claude runs these through its Bash tool (the plugin puts `ctxflow` on that tool's `PATH`). In your own terminal they are available only with the npm CLI.
+Claude runs these through its Bash tool: the plugin puts `ctxflow` on that tool's `PATH`. To run one yourself, type it after `!` in Claude Code, or use the `/ctxflow:*` slash commands.
 
 ## Internal commands (used by hooks)
 
@@ -31,12 +30,11 @@ With the plugin, Claude runs these through its Bash tool (the plugin puts `ctxfl
 | `ctxflow on-session-start` | Bind a new Claude session to its ctxflow session, or ask Claude to join in a team repo |
 | `ctxflow on-session-end` | Mark worker as idle |
 
-## Environment Variables
+## Identity
 
-| Variable | Description |
-|----------|-------------|
-| `CTXFLOW_WORKER` | Override worker name (defaults to `git config user.name`). Useful when running multiple terminals in the same repo. |
-| `CTXFLOW_SESSION` | Current session ID. Auto-detected per Claude Code session (see `.ctxflow/bindings/`), falling back to `.ctxflow/current-session`. Set manually only if you need to override. |
+Teammates see each worker by `git config user.name` in their clone. Set it before Claude joins; ctxflow stops with a message if it is empty.
+
+Each Claude Code session joins on its own (its ID is bound to the ctxflow session in `.ctxflow/bindings/`), so several Claude sessions can work in one clone.
 
 ## Configuration
 

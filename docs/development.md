@@ -4,9 +4,8 @@
 
 ```bash
 npm install          # install dependencies
-npm run build        # compile TypeScript to dist/ and bundle the plugin CLI
+npm run build        # type-check and bundle src/ into plugin/lib/ctxflow.mjs
 npm test             # run tests (vitest)
-npm run dev          # watch mode
 ```
 
 The repository is also the plugin marketplace:
@@ -22,4 +21,4 @@ plugin/
 └── skills/team-context/SKILL.md   # when Claude should join, read and write shared context
 ```
 
-`plugin/lib/ctxflow.mjs` and `dist/` are committed, because the plugin installs straight from git. Run `npm run build` after changing `src/`; a test fails if the bundle is out of date. To try a local checkout, `claude plugin marketplace add ./` from the repository root and install `ctxflow@ctxflow`.
+`plugin/lib/ctxflow.mjs` is committed, because the plugin installs straight from git. Run `npm run build` after changing `src/`; a test fails if the bundle is out of date. To try a local checkout, `claude plugin marketplace add ./` from the repository root and install `ctxflow@ctxflow`.

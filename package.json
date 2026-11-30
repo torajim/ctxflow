@@ -1,21 +1,14 @@
 {
+  "private": true,
   "name": "ctxflow",
   "version": "0.2.0",
   "description": "Real-time context synchronization for collaborative vibe coding",
   "type": "module",
-  "bin": {
-    "ctxflow": "./dist/index.js"
-  },
-  "files": [
-    "dist"
-  ],
   "scripts": {
-    "build": "tsc && chmod +x dist/index.js && node scripts/build-plugin.mjs",
-    "dev": "tsc --watch",
-    "start": "node dist/index.js",
+    "build": "tsc --noEmit && node scripts/build-plugin.mjs",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "build:plugin": "node scripts/build-plugin.mjs"
+    "test:watch": "vitest"
   },
   "keywords": [
     "collaboration",

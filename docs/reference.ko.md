@@ -6,7 +6,6 @@
 
 | 명령어 | 설명 |
 |--------|------|
-| `ctxflow` | 인터랙티브 플로우: 활성 작업 표시, 참여 또는 생성 |
 | `ctxflow start <설명>` | 새 작업 생성 및 시작 |
 | `ctxflow join <task-id>` | 기존 활성 작업에 참여 |
 | `ctxflow list` | 모든 활성 작업 및 참여자 목록 |
@@ -20,7 +19,7 @@
 | `ctxflow init [--marketplace <owner/repo>]` | 저장소를 팀용으로 설정: `.claude/settings.json`, `ctxflow.config.json`, `.gitignore` 항목 작성 |
 | `ctxflow debug-hooks` | hook 설정 확인 및 주입될 컨텍스트 미리보기 |
 
-플러그인을 쓰면 Claude가 Bash 도구로 이 명령들을 실행합니다(플러그인이 그 도구의 `PATH`에 `ctxflow`를 올려 둡니다). 사용자 터미널에서 직접 쓰려면 npm CLI가 필요합니다.
+Claude가 Bash 도구로 이 명령들을 실행합니다. 플러그인이 그 도구의 `PATH`에 `ctxflow`를 올려 둡니다. 직접 실행하려면 Claude Code에서 `!` 뒤에 입력하거나 `/ctxflow:*` 슬래시 명령을 쓰세요.
 
 ## 내부 명령어 (훅에서 사용)
 
@@ -31,12 +30,11 @@
 | `ctxflow on-session-start` | 새 Claude 세션을 ctxflow 세션에 연결하거나, 팀 저장소라면 Claude에게 참여를 요청 |
 | `ctxflow on-session-end` | 워커를 idle 상태로 전환 |
 
-## 환경변수
+## 작업자 이름
 
-| 변수 | 설명 |
-|------|------|
-| `CTXFLOW_WORKER` | 워커 이름 오버라이드 (기본값: `git config user.name`). 같은 repo에서 여러 터미널을 사용할 때 유용합니다. |
-| `CTXFLOW_SESSION` | 현재 세션 ID. Claude Code 세션별로 자동 감지되며(`.ctxflow/bindings/`), 없으면 `.ctxflow/current-session`을 사용합니다. 수동 오버라이드가 필요할 때만 설정합니다. |
+팀원에게는 각 클론의 `git config user.name`으로 보입니다. Claude가 참여하기 전에 설정해 두세요. 비어 있으면 ctxflow가 안내 메시지를 내고 멈춥니다.
+
+Claude Code 세션마다 따로 참여하므로(세션 ID가 `.ctxflow/bindings/`에서 ctxflow 세션에 연결됨) 한 클론에서 여러 Claude 세션이 함께 일할 수 있습니다.
 
 ## 설정 파일
 

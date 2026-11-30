@@ -3,7 +3,6 @@
 import { Command } from "commander";
 import chalk from "chalk";
 import fs from "node:fs";
-import readline from "node:readline";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -21,9 +20,7 @@ import {
   addFileChange,
   setWorkerStatus,
   createSession,
-  getSession,
   getCurrentSessionId,
-  getCurrentSession,
   updateSessionDaemonPid,
   removeSession,
   listSessions,
@@ -35,7 +32,6 @@ import {
   hasGitRemote,
   ensureCtxflowBranch,
   isGitRepo,
-  initGitWithRemote,
   syncPush,
   syncPull,
   syncRemoveShared,
@@ -56,12 +52,11 @@ import {
   findProjectRoot,
   setProjectRoot,
 } from "./core/paths.js";
-import { installHooks, ensureGitignore } from "./hooks.js";
+import { removeLocalHooks, ensureGitignore } from "./hooks.js";
 import {
   findTeamRoot,
   initTeam,
   joinNudge,
-  pluginProvidesHooks,
   DEFAULT_MARKETPLACE_REPO,
   TEAM_MARKER as TEAM_MARKER_NAME,
 } from "./team.js";
@@ -72,119 +67,6 @@ program
   .name("ctxflow")
   .description("Real-time context synchronization for collaborative vibe coding")
   .version(readPackageVersion());
-
-// Default command: interactive flow
-program
-  .action(async () => {
-    try {
-    ensureDirs();
-
-    // Ensure git repo with remote
-    if (!(await isGitRepo())) {
-      const remoteUrl = await promptInput(
-        "Not a git repository. Enter remote repository URL: ",
-      );
-      if (!remoteUrl.trim()) {
-        console.error(chalk.red("ctxflow requires a git remote."));
-        process.exit(1);
-      }
-      await initGitWithRemote(remoteUrl.trim());
-      console.log(chalk.dim(`git init + remote configured: ${remoteUrl.trim()}`));
-    } else if (!(await hasGitRemote())) {
-      const remoteUrl = await promptInput(
-        "No git remote configured. Enter remote repository URL: ",
-      );
-      if (!remoteUrl.trim()) {
-        console.error(chalk.red("ctxflow requires a git remote."));
-        process.exit(1);
-      }
-      await initGitWithRemote(remoteUrl.trim());
-      console.log(chalk.dim(`Remote configured: ${remoteUrl.trim()}`));
-    }
-
-    // Ensure identity
-    let me = getMe();
-    if (!me) {
-      const name = await promptInput("git user.name is not set. Enter your name: ");
-      if (!name.trim()) {
-        console.error(chalk.red("A name is required to identify your work."));
-        process.exit(1);
-      }
-      const { execFileSync } = await import("node:child_process");
-      execFileSync("git", ["config", "user.name", name.trim()], { stdio: "pipe" });
-      me = name.trim();
-      console.log(chalk.dim(`git user.name set to "${me}"`));
-    }
-
-    await refreshFromRemote();
-    const tasks = listTasks();
-    const activeTasks = tasks.filter((t) => t.status === "active");
-
-    console.log(chalk.bold("\nctxflow - collaboration status\n"));
-
-    if (activeTasks.length === 0) {
-      // No active tasks — prompt to create
-      console.log(chalk.gray("  No active tasks.\n"));
-      const desc = await promptInput("Create a new task (enter description): ");
-      if (!desc.trim()) {
-        console.log(chalk.gray("No task created.\n"));
-        return;
-      }
-      await startNewTask(me, desc.trim());
-      return;
-    }
-
-    // Show active tasks
-    console.log(chalk.bold("Active tasks:"));
-    for (let i = 0; i < activeTasks.length; i++) {
-      const task = activeTasks[i];
-      const participants = getTaskParticipants(task.id);
-      const participantInfo = participants.length > 0
-        ? participants
-            .map((w) => {
-              const ago = formatTimeAgo(new Date(w.last_heartbeat));
-              const statusColor =
-                w.status === "working"
-                  ? chalk.green
-                  : w.status === "idle"
-                    ? chalk.yellow
-                    : chalk.red;
-              return `${w.name} (${statusColor(w.status)}, ${ago})`;
-            })
-            .join(", ")
-        : chalk.gray("no participants");
-      console.log(`  ${chalk.white(`[${i + 1}]`)} ${task.description} ${chalk.dim(`(${task.id})`)}`);
-      console.log(`      ${participantInfo}`);
-    }
-    console.log(`  ${chalk.white(`[N]`)} Create a new task`);
-    console.log();
-
-    const choice = await promptInput("Select a task to join, or N to create new: ");
-    const trimmed = choice.trim().toLowerCase();
-
-    if (trimmed === "n" || trimmed === "new") {
-      const desc = await promptInput("Task description: ");
-      if (!desc.trim()) {
-        console.log(chalk.gray("No task created.\n"));
-        return;
-      }
-      await startNewTask(me, desc.trim());
-      return;
-    }
-
-    const idx = parseInt(trimmed, 10);
-    if (isNaN(idx) || idx < 1 || idx > activeTasks.length) {
-      console.error(chalk.red(`Invalid choice. Enter 1-${activeTasks.length} or N.`));
-      process.exit(1);
-    }
-
-    const selectedTask = activeTasks[idx - 1];
-    await joinExistingTask(me, selectedTask.id, selectedTask.description);
-    } catch (err) {
-      console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`));
-      process.exit(1);
-    }
-  });
 
 // ctxflow start <description>
 program
@@ -644,7 +526,7 @@ program
 // ctxflow on-session-start
 program
   .command("on-session-start")
-  .description("Bind a starting Claude Code session to this terminal's ctxflow session")
+  .description("SessionStart hook: give a joined Claude session its context, or ask it to join")
   .action(async () => {
     try {
       const hookInput = await readHookInput();
@@ -723,24 +605,6 @@ program
     try {
       ensureDirs();
 
-      const settingsFile = path.join(getProjectRoot(), ".claude", "settings.local.json");
-      if (pluginProvidesHooks(getProjectRoot())) {
-        console.log(chalk.green("✓ Hooks come from the ctxflow Claude Code plugin"));
-      } else if (!fs.existsSync(settingsFile)) {
-        console.log(chalk.red("✗ No .claude/settings.local.json found"));
-        console.log(chalk.dim("  Install the ctxflow plugin, or run 'ctxflow start' or 'ctxflow join' to install hooks."));
-        return;
-      } else {
-        console.log(chalk.green("✓ .claude/settings.local.json exists"));
-        const settings = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-        const preHooks = settings?.hooks?.PreToolUse;
-        if (preHooks?.some((h: { hooks: { command: string }[] }) => h.hooks?.some((hh: { command: string }) => hh.command.includes("ctxflow context")))) {
-          console.log(chalk.green("✓ PreToolUse hook installed"));
-        } else {
-          console.log(chalk.red("✗ PreToolUse hook not found"));
-        }
-      }
-
       const sessionId = getCurrentSessionId();
       if (sessionId) {
         console.log(chalk.green(`✓ Current session: ${sessionId}`));
@@ -782,26 +646,8 @@ program.parse();
 // --- Shared task flows ---
 
 async function ensureGitSetup(): Promise<void> {
-  if (!(await isGitRepo())) {
-    const remoteUrl = await promptInput(
-      "Not a git repository. Enter remote repository URL: ",
-    );
-    if (!remoteUrl.trim()) {
-      console.error(chalk.red("ctxflow requires a git remote."));
-      process.exit(1);
-    }
-    await initGitWithRemote(remoteUrl.trim());
-    console.log(chalk.dim(`git init + remote configured: ${remoteUrl.trim()}`));
-  } else if (!(await hasGitRemote())) {
-    const remoteUrl = await promptInput(
-      "No git remote configured. Enter remote repository URL: ",
-    );
-    if (!remoteUrl.trim()) {
-      console.error(chalk.red("ctxflow requires a git remote."));
-      process.exit(1);
-    }
-    await initGitWithRemote(remoteUrl.trim());
-    console.log(chalk.dim(`Remote configured: ${remoteUrl.trim()}`));
+  if (!(await isGitRepo()) || !(await hasGitRemote())) {
+    throw new Error("ctxflow needs a git repository with a remote: teammates sync through it.");
   }
 }
 
@@ -820,17 +666,9 @@ async function refreshFromRemote(): Promise<void> {
 }
 
 async function ensureIdentity(): Promise<string> {
-  let me = getMe();
+  const me = getMe();
   if (!me) {
-    const name = await promptInput("git user.name is not set. Enter your name: ");
-    if (!name.trim()) {
-      console.error(chalk.red("A name is required to identify your work."));
-      process.exit(1);
-    }
-    const { execFileSync } = await import("node:child_process");
-    execFileSync("git", ["config", "user.name", name.trim()], { stdio: "pipe" });
-    me = name.trim();
-    console.log(chalk.dim(`git user.name set to "${me}"`));
+    throw new Error("git user.name is not set; teammates see you by that name. Set it with: git config user.name \"<your name>\"");
   }
   return me;
 }
@@ -876,7 +714,7 @@ async function startNewTask(me: string, description: string): Promise<void> {
   }
 
   ensureGitignore();
-  installHooks();
+  removeLocalHooks();
   startDaemonForSession(session.session_id);
 
   writeCurrentSession(session.session_id);
@@ -916,7 +754,7 @@ async function joinExistingTask(
   }
 
   ensureGitignore();
-  installHooks();
+  removeLocalHooks();
   startDaemonForSession(session.session_id);
 
   writeCurrentSession(session.session_id);
@@ -938,18 +776,10 @@ function bindInvokingClaudeSession(sessionId: string): void {
 }
 
 function printSessionInstructions(sessionId: string): void {
-  if (process.env.CLAUDE_CODE_SESSION_ID) {
-    // Run by Claude itself (e.g. joining on the user's behalf): this output is what it reads.
-    console.log(
-      `Keep teammates in step: write your approach and any interface you change (routes, request/response shapes, DB columns, exported functions) to .ctxflow/context/${sessionId}.md now, in a few lines, and update it whenever that changes.\n`,
-    );
-    return;
-  }
-  console.log(chalk.cyan("Session auto-saved. Hooks will pick it up automatically."));
-  if (!process.env.CLAUDE_CODE_SESSION_ID) {
-    console.log(chalk.dim("Start `claude` in this terminal now: each new Claude session claims the latest unclaimed ctxflow session."));
-  }
-  console.log(chalk.dim(`(or set manually: export CTXFLOW_SESSION=${sessionId})\n`));
+  // Claude runs this itself when it joins for the user: this output is what it reads.
+  console.log(
+    `Keep teammates in step: write your approach and any interface you change (routes, request/response shapes, DB columns, exported functions) to .ctxflow/context/${sessionId}.md now, in a few lines, and update it whenever that changes.\n`,
+  );
 }
 
 // --- Helpers ---
@@ -990,23 +820,6 @@ async function gitToplevel(): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-function promptInput(prompt: string): Promise<string> {
-  // Claude's Bash tool has no terminal to answer from; fail instead of waiting forever.
-  if (!process.stdin.isTTY) {
-    return Promise.reject(new Error(`${prompt.replace(/:\s*$/, "")} (needs an interactive terminal)`));
-  }
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-  return new Promise((resolve) => {
-    rl.question(prompt, (answer) => {
-      rl.close();
-      resolve(answer);
-    });
-  });
 }
 
 /**
@@ -1151,7 +964,6 @@ function startDaemonForSession(sessionId: string): void {
     {
       detached: true,
       stdio: "ignore",
-      env: { ...process.env, CTXFLOW_SESSION: sessionId },
     },
   );
   daemonProcess.unref();

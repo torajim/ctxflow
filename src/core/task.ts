@@ -17,7 +17,6 @@ import {
   workersDir,
   sessionFile,
   sessionsDir,
-  contextFile,
   currentSessionFile,
   bindingFile,
   bindingsDir,
@@ -39,7 +38,6 @@ function writeFileAtomic(filePath: string, parentDir: string, data: string): voi
 // --- Identity (from git config) ---
 
 export function getMe(): string | null {
-  if (process.env.CTXFLOW_WORKER) return process.env.CTXFLOW_WORKER;
   try {
     const name = execFileSync("git", ["config", "user.name"], {
       cwd: getProjectRoot(),
@@ -143,16 +141,6 @@ function readBinding(claudeSessionId: string): string | null {
   }
 }
 
-function isBoundToOtherClaudeSession(sessionId: string, claudeSessionId: string): boolean {
-  try {
-    return fs.readdirSync(bindingsDir()).some(
-      (f) => f !== claudeSessionId && readBinding(f) === sessionId,
-    );
-  } catch {
-    return false;
-  }
-}
-
 /** Bind a Claude Code session to a ctxflow session (overwrites any previous binding). */
 export function bindClaudeSession(claudeSessionId: string, sessionId: string): void {
   safeWriteFile(bindingFile(claudeSessionId), bindingsDir(), sessionId);
@@ -173,39 +161,25 @@ export function removeBindingsFor(sessionId: string): void {
 /**
  * Resolve which ctxflow session the caller belongs to.
  *
- * Several terminals can share one project directory, so the project-wide
- * current-session file alone is ambiguous. Order:
- * 1. CTXFLOW_SESSION env var (explicit)
- * 2. Hooks pass the Claude Code session ID: use its binding, or claim the
- *    current-session file if no other Claude session has claimed it yet.
- * 3. CLI commands run inside Claude's Bash tool: the binding of
- *    CLAUDE_CODE_SESSION_ID, read-only.
- * 4. Otherwise: the current-session file.
+ * Claude joins with `ctxflow start`/`join` from its Bash tool, which binds the new
+ * ctxflow session to that Claude session (CLAUDE_CODE_SESSION_ID). Several Claude
+ * sessions can share one clone, so everything resolves through that binding:
+ * 1. Hooks pass the Claude Code session ID: its binding, or null if it hasn't joined.
+ * 2. CLI commands run inside Claude's Bash tool: the binding of CLAUDE_CODE_SESSION_ID.
+ * 3. Outside Claude Code: the clone's most recently started session.
  */
 export function getCurrentSessionId(claudeSessionId?: string | null): string | null {
-  if (process.env.CTXFLOW_SESSION) return process.env.CTXFLOW_SESSION;
+  const claudeId =
+    claudeSessionId && isValidClaudeSessionId(claudeSessionId)
+      ? claudeSessionId
+      : process.env.CLAUDE_CODE_SESSION_ID;
+  if (!claudeId || !isValidClaudeSessionId(claudeId)) return readCurrentSessionFile();
 
-  if (!claudeSessionId || !isValidClaudeSessionId(claudeSessionId)) {
-    const envClaudeId = process.env.CLAUDE_CODE_SESSION_ID;
-    if (envClaudeId && isValidClaudeSessionId(envClaudeId)) {
-      const bound = readBinding(envClaudeId);
-      if (bound && getSession(bound)) return bound;
-    }
-    return readCurrentSessionFile();
-  }
-
-  const claudeId = claudeSessionId;
   const bound = readBinding(claudeId);
-  if (bound) {
-    if (getSession(bound)) return bound;
-    try { fs.unlinkSync(bindingFile(claudeId)); } catch { /* ignore */ }
-  }
-
-  const current = readCurrentSessionFile();
-  if (!current || !getSession(current)) return null;
-  if (isBoundToOtherClaudeSession(current, claudeId)) return null;
-  bindClaudeSession(claudeId, current);
-  return current;
+  if (!bound) return null;
+  if (getSession(bound)) return bound;
+  try { fs.unlinkSync(bindingFile(claudeId)); } catch { /* ignore */ }
+  return null;
 }
 
 export function writeCurrentSession(sessionId: string): void {

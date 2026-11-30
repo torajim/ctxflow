@@ -7,6 +7,8 @@ description: Work alongside teammates' Claude sessions through ctxflow. Use when
 
 ctxflow keeps several people's Claude sessions on one repository in step. Each session publishes its task, approach notes and touched files to a shared `ctxflow` git branch, and hooks inject the other sessions' state into your context before every prompt and tool call. The `ctxflow` command is on your PATH.
 
+Run each `ctxflow` command as its own Bash call, from the repository root, without `cd`, `&&`, `;` or pipes. The repository allows `Bash(ctxflow:*)`, and that rule only covers a command that starts with `ctxflow` and does nothing else, so a chained command can be stopped by a permission check.
+
 ## Join before you change anything
 
 If the session start context says this session hasn't joined:

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setProjectRoot, ensureDirs } from "../src/core/paths.js";
-import { createTask, createSession, createWorker, getWorker } from "../src/core/task.js";
+import { createTask, createSession, createWorker, getWorker, bindClaudeSession } from "../src/core/task.js";
 
 const repoRoot = path.resolve(__dirname, "..");
 // Run the CLI as compiled JavaScript, like the installed binary. The build lives under
@@ -18,6 +18,8 @@ const entry = path.join(buildDir, "index.js");
 
 let tmpDir: string;
 let mySession: string;
+// The Claude session that joined as stefano; hooks receive its ID on stdin.
+const CLAUDE_ID = "claude-e2e-1";
 
 function runHook(args: string[], cwd: string, input: object, env: Record<string, string> = {}): string {
   const cleanEnv = { ...process.env };
@@ -26,8 +28,8 @@ function runHook(args: string[], cwd: string, input: object, env: Record<string,
   return execFileSync(process.execPath, [entry, ...args], {
     timeout: 30_000,
     cwd,
-    input: JSON.stringify(input),
-    env: { ...cleanEnv, CTXFLOW_SESSION: mySession, ...env },
+    input: JSON.stringify({ session_id: CLAUDE_ID, ...input }),
+    env: { ...cleanEnv, ...env },
     encoding: "utf-8",
   });
 }
@@ -46,6 +48,7 @@ beforeAll(() => {
   const mine = createSession("stefano", task.id);
   createWorker("stefano", "host", task.id, mine.session_id);
   mySession = mine.session_id;
+  bindClaudeSession(CLAUDE_ID, mySession);
   const theirs = createSession("jimin", task.id);
   createWorker("jimin", "host", task.id, theirs.session_id);
   fs.mkdirSync(path.join(tmpDir, "src", "deep"), { recursive: true });
@@ -108,7 +111,7 @@ describe("UserPromptSubmit", () => {
 
 describe("SessionStart", () => {
   it("tells the model who it is and where to keep its approach notes", () => {
-    const out = runHook(["on-session-start"], tmpDir, { hook_event_name: "SessionStart", session_id: "claude-e2e-1" });
+    const out = runHook(["on-session-start"], tmpDir, { hook_event_name: "SessionStart" });
     const parsed = JSON.parse(out);
     expect(parsed.hookSpecificOutput.hookEventName).toBe("SessionStart");
     const ctx: string = parsed.hookSpecificOutput.additionalContext;

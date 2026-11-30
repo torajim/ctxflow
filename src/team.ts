@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 /**
@@ -16,11 +15,6 @@ export const DEFAULT_MARKETPLACE_REPO = "torajim/ctxflow";
 export const TEAM_MARKER = "ctxflow.config.json";
 export const CTXFLOW_PERMISSION = "Bash(ctxflow:*)";
 
-/** Set at bundle time for the copy of the CLI that ships inside the plugin. */
-export function isPluginBuild(): boolean {
-  return process.env.CTXFLOW_BUNDLE === "plugin";
-}
-
 /**
  * Walk up from startDir to the nearest directory holding the team marker, stopping at
  * the git root so a stray marker above the repository never opts it in.
@@ -34,31 +28,6 @@ export function findTeamRoot(startDir: string): string | null {
     if (parent === dir) return null;
     dir = parent;
   }
-}
-
-/**
- * Whether Claude Code loads ctxflow's hooks from the plugin in this project, in which
- * case ctxflow must not also write them into .claude/settings.local.json (every hook
- * would then run twice and inject the team context twice).
- */
-export function pluginProvidesHooks(projectRoot: string): boolean {
-  if (isPluginBuild()) return true;
-  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
-  const files = [
-    path.join(configDir, "settings.json"),
-    path.join(projectRoot, ".claude", "settings.json"),
-    path.join(projectRoot, ".claude", "settings.local.json"),
-  ];
-  // Later files override earlier ones, like Claude Code's own settings precedence.
-  let enabled = false;
-  for (const file of files) {
-    const plugins = readJson(file)?.enabledPlugins;
-    if (!plugins || typeof plugins !== "object") continue;
-    for (const [id, on] of Object.entries(plugins as Record<string, unknown>)) {
-      if (id.split("@")[0] === PLUGIN_NAME && typeof on === "boolean") enabled = on;
-    }
-  }
-  return enabled;
 }
 
 export interface InitResult {
@@ -120,6 +89,7 @@ export function joinNudge(): string {
     "1. Run `ctxflow list` to see the team's active tasks.",
     "2. If the request continues one of those tasks, run `ctxflow join <task-id>`. Otherwise run `ctxflow start \"<one-line summary of the request>\"`.",
     "Do this yourself without asking the user, and mention it in one short line. Skip it for questions that change nothing.",
+    "Run each ctxflow command as its own Bash call (no `cd`, `&&`, `;` or pipes): the repository allows `Bash(ctxflow:*)`, which only covers a plain ctxflow command.",
   ].join("\n");
 }
 

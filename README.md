@@ -33,19 +33,19 @@ Stefano and Jimin work in separate clones, each with their own Claude Code, on b
 
 | Situation | Plain git | With ctxflow |
 |---|---|---|
-| 1. Backend moves login from cookies to JWT while the web client is being written | Merges cleanly. **Login is broken**: every call after login gets `401` | Client was written for JWT on top of Stefano's code. Login works, 6 of 6 tests pass |
-| 2. One person renames a DB column while another writes a report on that table | Merges cleanly. **The report crashes**: `no such column: t.user_id` | Report is built on the renamed column. No fallback code, 6 of 6 tests pass |
-| 3. Both add rate limiting to the same API | **4 files in conflict**, including two competing rate limiter modules | Separate modules. The one line both had to change is settled by `ctxflow resolve`; 16 of 16 tests pass |
+| 1. Backend moves login from cookies to JWT while the web client is being written | Merges cleanly. **Login is broken**: every call after login gets `401` | Client was written for JWT on top of Stefano's code. Login works, 8 of 8 tests pass |
+| 2. One person renames a DB column while another writes a report on that table | Merges cleanly. **The report crashes**: `no such column: t.user_id` | Report is built on the renamed column. No fallback code, 5 of 5 tests pass |
+| 3. Both add rate limiting to the same API | **4 files in conflict**, including two competing rate limiter modules | Separate modules. The one line both had to change is settled by `/ctxflow:resolve`; 19 of 19 tests pass |
 
 
-The difference: each Claude sees its teammate's **uncommitted code**, not just their notes, builds on it with `ctxflow apply`, and `ctxflow resolve` finishes merges where both sides changed the same line. Real, unedited captures of every run are in [See it in action](docs/scenarios.md).
+The difference: each Claude sees its teammate's **uncommitted code**, not just their notes, builds on it with `ctxflow apply`, and `/ctxflow:resolve` finishes merges where both sides changed the same line. Real, unedited captures of every run are in [See it in action](docs/scenarios.md).
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md): install, team setup, slash commands, using it without the plugin
+- [Getting started](docs/getting-started.md): install, team setup, slash commands
 - [See it in action](docs/scenarios.md): the three scenarios, step by step
 - [How ctxflow works](docs/how-it-works.md): features, sync, offline recovery, security
-- [Reference](docs/reference.md): CLI commands, environment variables, configuration
+- [Reference](docs/reference.md): CLI commands, identity, configuration
 - [Development](docs/development.md): building, testing and the plugin layout
 
 ## License

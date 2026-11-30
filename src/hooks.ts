@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getProjectRoot } from "./core/paths.js";
-import { pluginProvidesHooks } from "./team.js";
 
 interface HookEntry {
   type: string;
@@ -26,89 +25,17 @@ interface HooksConfig {
   [key: string]: unknown;
 }
 
-// Claude Code hook timeouts are in seconds.
-const HOOK_TIMEOUT_SECONDS = 10;
-
-const CTXFLOW_HOOKS: HooksConfig["hooks"] = {
-  SessionStart: [
-    {
-      matcher: "",
-      hooks: [
-        {
-          type: "command",
-          command: "ctxflow on-session-start",
-          timeout: HOOK_TIMEOUT_SECONDS,
-        },
-      ],
-    },
-  ],
-  PreToolUse: [
-    {
-      matcher: "",
-      hooks: [
-        {
-          type: "command",
-          command: "ctxflow context --format hook",
-          timeout: HOOK_TIMEOUT_SECONDS,
-        },
-      ],
-    },
-  ],
-  UserPromptSubmit: [
-    {
-      matcher: "",
-      hooks: [
-        {
-          type: "command",
-          command: "ctxflow context --format hook",
-          timeout: HOOK_TIMEOUT_SECONDS,
-        },
-      ],
-    },
-  ],
-  PostToolUse: [
-    {
-      matcher: "Edit|Write|NotebookEdit",
-      hooks: [
-        {
-          type: "command",
-          command: "ctxflow on-edit",
-          timeout: HOOK_TIMEOUT_SECONDS,
-        },
-      ],
-    },
-  ],
-  Stop: [
-    {
-      matcher: "",
-      hooks: [
-        {
-          type: "command",
-          command: "ctxflow on-session-end",
-          timeout: HOOK_TIMEOUT_SECONDS,
-        },
-      ],
-    },
-  ],
-};
-
-/** Commands ctxflow writes into settings.local.json; used to find them again. */
-const CTXFLOW_COMMANDS = new Set(
-  Object.values(CTXFLOW_HOOKS!).flatMap((ms) => (ms ?? []).flatMap((m) => m.hooks.map((h) => h.command))),
-);
-
 /**
- * Make sure Claude Code runs ctxflow's hooks in this project. When the ctxflow plugin is
- * enabled it already provides them, so local copies (from an earlier npm install) are
- * removed instead; otherwise every hook would run twice.
+ * Hook commands that pre-plugin versions of ctxflow wrote into .claude/settings.local.json.
+ * The plugin brings its own hooks, so these are only ever removed (otherwise every hook
+ * would run twice, or fail once the old global `ctxflow` command is gone).
  */
-export function installHooks(): void {
-  if (pluginProvidesHooks(getProjectRoot())) {
-    removeLocalHooks();
-    return;
-  }
-  writeLocalHooks();
-}
+const CTXFLOW_COMMANDS = new Set([
+  "ctxflow on-session-start",
+  "ctxflow context --format hook",
+  "ctxflow on-edit",
+  "ctxflow on-session-end",
+]);
 
 /** Remove the hooks ctxflow wrote into .claude/settings.local.json, leaving others intact. */
 export function removeLocalHooks(): boolean {
@@ -138,61 +65,6 @@ export function removeLocalHooks(): boolean {
   fs.writeFileSync(tmpFile, JSON.stringify(config, null, 2) + "\n");
   fs.renameSync(tmpFile, settingsFile);
   return true;
-}
-
-function writeLocalHooks(): void {
-  const settingsDir = path.join(getProjectRoot(), ".claude");
-  const settingsFile = path.join(settingsDir, "settings.local.json");
-
-  fs.mkdirSync(settingsDir, { recursive: true });
-
-  let config: HooksConfig = {};
-  if (fs.existsSync(settingsFile)) {
-    const raw = fs.readFileSync(settingsFile, "utf-8");
-    try {
-      config = JSON.parse(raw) as HooksConfig;
-    } catch {
-      // Backup corrupted file before overwriting
-      try {
-        const backupFile = settingsFile + ".backup." + Date.now();
-        fs.copyFileSync(settingsFile, backupFile);
-      } catch {
-        // If backup fails, log but continue — user still has the original on disk
-      }
-      config = {};
-    }
-  }
-
-  if (!config.hooks) {
-    config.hooks = {};
-  }
-
-  for (const [event, matchers] of Object.entries(CTXFLOW_HOOKS!)) {
-    if (!config.hooks[event]) {
-      config.hooks[event] = [];
-    }
-    for (const matcher of matchers as HookMatcher[]) {
-      const existing = config.hooks[event]!.find(
-        (e) =>
-          e.matcher === matcher.matcher &&
-          e.hooks.some((h) => matcher.hooks.some((mh) => mh.command === h.command)),
-      );
-      if (!existing) {
-        config.hooks[event]!.push(matcher);
-        continue;
-      }
-      // Older versions wrote timeouts in milliseconds (5000s in practice); fix them up.
-      for (const h of existing.hooks) {
-        const ours = matcher.hooks.find((mh) => mh.command === h.command);
-        if (ours) h.timeout = ours.timeout;
-      }
-    }
-  }
-
-  // Atomic write to prevent corruption
-  const tmpFile = settingsFile + ".tmp." + process.pid;
-  fs.writeFileSync(tmpFile, JSON.stringify(config, null, 2) + "\n");
-  fs.renameSync(tmpFile, settingsFile);
 }
 
 export function ensureGitignore(): void {

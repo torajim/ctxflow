@@ -11,6 +11,7 @@ const DEFAULT_CONFIG = {
     conflictWindowMs: 2 * 60 * 60 * 1000,
     heartbeatIntervalMs: 20_000,
     maxSyncCommits: 200,
+    shareChanges: true,
 };
 let cachedConfig = null;
 let cachedConfigMtime = 0;
@@ -35,6 +36,8 @@ function validateConfig(raw) {
             }
         }
     }
+    if (typeof raw.shareChanges === "boolean")
+        result.shareChanges = raw.shareChanges;
     return result;
 }
 export function loadConfig() {

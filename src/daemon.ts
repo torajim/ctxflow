@@ -10,6 +10,7 @@ import { daemonPidFile, daemonLockFile } from "./core/paths.js";
 import { logDebug } from "./core/log.js";
 import { loadConfig } from "./core/config.js";
 import { recordSyncResult } from "./core/sync-status.js";
+import { publishChanges, clearChanges } from "./core/changes.js";
 
 let syncTimeout: ReturnType<typeof setTimeout> | null = null;
 let syncing = false;
@@ -120,10 +121,15 @@ async function syncLoop(): Promise<void> {
     }
 
     // Keep heartbeats well inside the inactivity threshold even if only one is configured.
-    const { heartbeatIntervalMs, inactiveThresholdMs } = loadConfig();
+    const { heartbeatIntervalMs, inactiveThresholdMs, shareChanges } = loadConfig();
     const interval = Math.min(heartbeatIntervalMs, inactiveThresholdMs / 3);
+    // The diff is refreshed only when the heartbeat is, so both land in one sync commit
+    // and sharing code adds no commits of its own. All local sessions share this
+    // checkout; each publishes it under its own name.
     for (const id of sessionIds) {
-      updateHeartbeat(id, interval);
+      if (!updateHeartbeat(id, interval)) continue;
+      if (shareChanges) publishChanges(id);
+      else clearChanges(id);
     }
 
     if (!(await hasGitRemote())) return;

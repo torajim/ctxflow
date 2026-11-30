@@ -35,9 +35,9 @@ export declare function createWorker(name: string, machine: string, taskId: stri
 /**
  * Refresh the worker's heartbeat. With minIntervalMs, a heartbeat that is still that
  * fresh is left alone, so an otherwise unchanged worker does not create a sync commit
- * on every daemon tick.
+ * on every daemon tick. Returns whether it was refreshed.
  */
-export declare function updateHeartbeat(sessionId: string, minIntervalMs?: number): void;
+export declare function updateHeartbeat(sessionId: string, minIntervalMs?: number): boolean;
 /** Change a worker's status under its lock, so a concurrent heartbeat update can't undo it. */
 export declare function setWorkerStatus(sessionId: string, status: Worker["status"]): void;
 export declare function addFileChange(sessionId: string, filePath: string, summary: string, status?: Worker["status"]): void;

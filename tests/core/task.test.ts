@@ -195,10 +195,10 @@ describe("updateHeartbeat", () => {
     const recent = new Date(Date.now() - 5_000).toISOString();
     saveWorker({ ...worker, last_heartbeat: recent });
 
-    updateHeartbeat("sess-hb2", 20_000);
+    expect(updateHeartbeat("sess-hb2", 20_000)).toBe(false);
     expect(getWorker("sess-hb2")!.last_heartbeat).toBe(recent);
 
-    updateHeartbeat("sess-hb2", 1_000);
+    expect(updateHeartbeat("sess-hb2", 1_000)).toBe(true);
     expect(getWorker("sess-hb2")!.last_heartbeat).not.toBe(recent);
   });
 

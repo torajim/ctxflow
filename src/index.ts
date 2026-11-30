@@ -43,6 +43,9 @@ import {
 import { logDebug } from "./core/log.js";
 import { generateContext, generateSessionStartContext } from "./core/context.js";
 import { readSyncStatus } from "./core/sync-status.js";
+import { readChanges, filterPatch, applyPatch, normalizeRepoPath, publishChanges } from "./core/changes.js";
+import { loadConfig } from "./core/config.js";
+import { recordApplied, resolveConflicts } from "./core/resolve.js";
 import path from "node:path";
 import {
   ensureDirs,
@@ -419,6 +422,9 @@ program
       if (worker.status === "disconnected" && !activeSessionIds.has(worker.session_id)) {
         remove(`workers/${worker.session_id}.json`);
         remove(`context/${worker.session_id}.md`);
+        remove(`changes/${worker.session_id}.patch`);
+        remove(`changes/${worker.session_id}.json`);
+        remove(`applied/${worker.session_id}.json`);
       }
     }
 
@@ -429,7 +435,7 @@ program
       if (!hasActive) remove(`tasks/${task.id}.json`);
     }
 
-    const cleaned = removed.filter((f) => !f.startsWith("context/")).length;
+    const cleaned = removed.filter((f) => f.startsWith("workers/") || f.startsWith("tasks/")).length;
     // Publish the removals; otherwise the next sync brings them right back
     if (removed.length > 0 && (await hasGitRemote())) {
       try {
@@ -457,7 +463,7 @@ program
       const format = opts.format === "hook" ? "hook" : "text";
       const hookInput = format === "hook" ? await readHookInput() : {};
       const sessionId = getCurrentSessionId(hookInput.session_id);
-      const context = generateContext(sessionId, format);
+      const context = generateContext(sessionId, format, hookTargetFile(hookInput));
       if (!context) return;
       if (format === "hook") {
         // Plain stdout from a PreToolUse hook is not shown to the model;
@@ -477,6 +483,105 @@ program
       }
     } catch {
       // Silently exit — cwd may not exist or no session active
+    }
+  });
+
+// ctxflow diff
+program
+  .command("diff")
+  .description("Show a teammate's uncommitted changes (optionally only some files)")
+  .argument("<teammate>", "Teammate name or session ID")
+  .argument("[paths...]", "Only these files or directories")
+  .action(async (teammate: string, paths: string[]) => {
+    try {
+      if (!useExistingProjectRoot()) throw new Error("No ctxflow project here. Run 'ctxflow start' or 'ctxflow join'.");
+      await refreshFromRemote();
+      const { worker, patch } = teammateChanges(teammate);
+      const selected = filterPatch(patch, paths.map(normalizeRepoPath));
+      if (!selected) {
+        console.log(chalk.gray(`${worker.name} has no uncommitted changes${paths.length ? " to those files" : ""}.`));
+        return;
+      }
+      process.stdout.write(selected);
+    } catch (err) {
+      console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`));
+      process.exit(1);
+    }
+  });
+
+// ctxflow apply
+program
+  .command("apply")
+  .description("Apply a teammate's uncommitted changes to your working tree")
+  .argument("<teammate>", "Teammate name or session ID")
+  .argument("[paths...]", "Only these files or directories")
+  .action(async (teammate: string, paths: string[]) => {
+    try {
+      if (!useExistingProjectRoot()) throw new Error("No ctxflow project here. Run 'ctxflow start' or 'ctxflow join'.");
+      await refreshFromRemote();
+      const { worker, patch } = teammateChanges(teammate);
+      const selected = filterPatch(patch, paths.map(normalizeRepoPath));
+      if (!selected) {
+        console.log(chalk.gray(`${worker.name} has no uncommitted changes${paths.length ? " to those files" : ""}.`));
+        return;
+      }
+      const result = applyPatch(selected);
+      // Remember which version was applied: if this checkout later has to change one
+      // of those lines too, `ctxflow resolve` can merge against it instead of conflicting.
+      const me = getCurrentSessionId();
+      if (me && result.applied.length > 0) {
+        recordApplied(me, worker, selected, result.applied);
+      }
+      for (const f of result.applied) console.log(chalk.green(`applied  ${f}`));
+      for (const f of result.alreadyPresent) console.log(chalk.gray(`present  ${f}`));
+      for (const f of result.failed) console.log(chalk.red(`failed   ${f}`));
+      if (result.failed.length > 0) {
+        console.error(
+          chalk.yellow(
+            `\n${result.failed.length} file(s) did not apply: your copy differs on the same lines. ` +
+              `Compare with 'ctxflow diff ${teammate} <file>' and reconcile by hand.`,
+          ),
+        );
+        process.exit(1);
+      }
+      if (result.applied.length > 0) {
+        console.log(
+          chalk.dim(
+            `\nLeave these lines as ${worker.name} wrote them: identical changes merge cleanly, edited ones conflict.`,
+          ),
+        );
+      }
+    } catch (err) {
+      console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`));
+      process.exit(1);
+    }
+  });
+
+// ctxflow resolve
+program
+  .command("resolve")
+  .description("Resolve merge conflicts on code a teammate applied with 'ctxflow apply'")
+  .action(async () => {
+    try {
+      // The person merging may not run ctxflow at all: records also come from the remote.
+      setProjectRoot(findProjectRoot(process.cwd()) ?? process.cwd());
+      const { resolved, unresolved } = resolveConflicts();
+      if (resolved.length === 0 && unresolved.length === 0) {
+        console.log(chalk.gray("No merge conflicts."));
+        return;
+      }
+      for (const r of resolved) {
+        console.log(chalk.green(`resolved  ${r.file}`) + chalk.dim(` (built on ${r.from}'s version)`));
+      }
+      for (const f of unresolved) console.log(chalk.red(`conflict  ${f}`));
+      if (unresolved.length > 0) {
+        console.error(chalk.yellow(`\n${unresolved.length} file(s) still need a manual merge.`));
+        process.exit(1);
+      }
+      console.log(chalk.dim("\nAll conflicts resolved and staged. Review, then 'git commit'."));
+    } catch (err) {
+      console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`));
+      process.exit(1);
     }
   });
 
@@ -564,6 +669,9 @@ program
       if (!sessionId) return;
 
       setWorkerStatus(sessionId, "idle");
+      // A finished turn is when teammates most need this worker's latest code, and idle
+      // workers heartbeat slowly; publish it now so it rides with the status change.
+      if (loadConfig().shareChanges) publishChanges(sessionId);
     } catch {
       // Silently exit — cwd may not exist or no session active
     }
@@ -847,6 +955,36 @@ function useExistingProjectRoot(): boolean {
     }
   }
   return false;
+}
+
+/** A teammate's published changes, found by name (most recently active wins) or session ID. */
+function teammateChanges(ref: string): { worker: NonNullable<ReturnType<typeof getWorker>>; patch: string } {
+  const workers = listWorkers();
+  const byId = workers.find((w) => w.session_id === ref);
+  const byName = workers
+    .filter((w) => w.name === ref || w.name.toLowerCase() === ref.toLowerCase())
+    .sort((a, b) => b.last_heartbeat.localeCompare(a.last_heartbeat));
+  const worker = byId ?? byName[0];
+  if (!worker) {
+    const names = [...new Set(workers.map((w) => w.name))].join(", ") || "none";
+    throw new Error(`No teammate named "${ref}" (known: ${names}).`);
+  }
+  const changes = readChanges(worker.session_id);
+  if (changes?.meta.truncated) {
+    throw new Error(`${worker.name}'s changes are too large to share (${changes.meta.files.length} files).`);
+  }
+  return { worker, patch: changes?.patch ?? "" };
+}
+
+/** Project-relative path of the file a hook's tool call targets, if it is inside the project. */
+function hookTargetFile(hookInput: HookInput): string | null {
+  const input = hookInput.tool_input;
+  const candidate = input?.file_path ?? input?.notebook_path;
+  if (typeof candidate !== "string" || candidate.includes("\0")) return null;
+  const root = path.resolve(getProjectRoot());
+  const rel = path.relative(root, path.resolve(candidate));
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  return rel.split(path.sep).join("/");
 }
 
 interface HookInput {

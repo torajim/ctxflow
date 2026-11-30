@@ -6,14 +6,19 @@ import { setProjectRoot } from "../src/core/paths.js";
 import { installHooks, ensureGitignore } from "../src/hooks.js";
 
 let tmpDir: string;
+const savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ctxflow-hooks-test-"));
   setProjectRoot(tmpDir);
+  // Keep the developer's own Claude Code settings (e.g. an installed ctxflow plugin) out of the test.
+  process.env.CLAUDE_CONFIG_DIR = path.join(tmpDir, "claude-config");
 });
 
 afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
+  if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
 });
 
 describe("installHooks", () => {

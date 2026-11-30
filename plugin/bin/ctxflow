@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the bundled ctxflow CLI. This directory is on the Bash tool's PATH while the
+# plugin is enabled, so Claude can run `ctxflow ...` directly.
+exec node "$(dirname "$0")/../lib/ctxflow.mjs" "$@"

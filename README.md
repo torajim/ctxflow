@@ -78,8 +78,9 @@ Nobody sent a message in any of these runs. To reproduce them, see [`demo/scenar
 
 ## Features
 
-- **Interactive CLI.** `ctxflow` shows active tasks, lets you join or create — all in one flow.
-- **Zero config.** Detects git remote automatically, creates sync channel, installs Claude Code hooks — all on first run.
+- **One-line install.** A Claude Code plugin with a bundled CLI: no npm, no build step.
+- **Nothing to learn.** Commit one settings file and every teammate's Claude joins ctxflow by itself on their first request.
+- **Zero config.** Detects the git remote, creates the sync channel and starts syncing on first use.
 - **Session-based.** Each terminal session gets its own session ID — even the same user can run multiple tasks simultaneously.
 - **Local-first.** Works offline, syncs when network is available.
 - **No merge conflicts by design.** Each worker writes only to their own files (keyed by session ID) — structural conflict elimination.
@@ -106,134 +107,105 @@ Each worker's LLM gets a `<system-reminder>` injected with every prompt and befo
 
 ## Getting Started
 
+ctxflow ships as a **Claude Code plugin**. You install it once, and from then on Claude runs ctxflow for you: nobody on the team has to learn its commands.
+
 ### Prerequisites
 
-- **Node.js** 22.12+
+- **Claude Code** 2.1.292+ (for the one-line install below)
+- **Node.js** 22.12+ on your `PATH` (the plugin runs a bundled script with `node`)
 - **Git** with a configured remote (GitHub, GitLab, etc.)
-- **Claude Code** (for automatic hook integration)
 
-### Installation
-
-```bash
-git clone https://github.com/torajim/ctxflow.git
-cd ctxflow
-npm install
-npm run build
-npm link
-```
-
-Verify installation:
+### 1. Install the plugin (once per machine)
 
 ```bash
-ctxflow --version   # 0.1.0
+claude plugin install ctxflow --marketplace torajim/ctxflow
 ```
 
-### Uninstallation
+Or inside Claude Code: `/plugin install ctxflow --marketplace torajim/ctxflow`. On older versions, run `/plugin marketplace add torajim/ctxflow` and then `/plugin install ctxflow@ctxflow`.
 
-```bash
-npm unlink -g ctxflow
+The plugin brings the hooks that share context, the `ctxflow` command (on Claude's `PATH`), `/ctxflow:*` slash commands, and a skill that tells Claude when to use them. It needs no `npm install`. In repositories that don't use ctxflow, its hooks do nothing.
+
+### 2. Set up the repository (once per team)
+
+In Claude Code, run `/ctxflow:init` (or `ctxflow init` in a terminal). It writes three files. Commit and push them:
+
+| File | What it does |
+|------|--------------|
+| `.claude/settings.json` | Declares the ctxflow marketplace, turns the plugin on for this repo, and lets Claude run `ctxflow` without asking each time |
+| `ctxflow.config.json` | Marks the repo as a ctxflow team repo (also holds optional [settings](#configuration)) |
+| `.gitignore` | Keeps local `.ctxflow/` state out of git |
+
+### 3. Just work
+
+Each teammate clones the repo, installs the plugin (step 1) if they haven't, runs `claude`, and trusts the folder. That's it. When they give Claude their first request that changes code, Claude joins ctxflow on its own.
+
+From a real run (abridged), where Jimin asks for a web client while Stefano's Claude is switching the API to JWT in another clone:
+
+```
+❯ Build the web client in client/api.js ... Base it on how the server in src/ handles auth.
+
+● Joining ctxflow first, as the repository requires.
+● Bash(ctxflow list ...)
+● A teammate (stefano) is actively replacing the `sid` cookie with JWT bearer tokens, which is
+  exactly what this client depends on. Let me check their notes for the new interface.
+● Bash(ctxflow start "Build web client client/api.js (login/getMe/listTodos/addTodo/toggleTodo) + test" ...)
+  ...
+● I didn't base it on how src/ handles auth today. When I joined ctxflow (task _Dus5DiuYC), I saw
+  that stefano is in the middle of replacing the sid session cookie with JWT tokens. ...
 ```
 
-### Quick Start
-
-#### 1. Start your task
-
-Open a terminal in your project directory and run:
-
-```bash
-cd my-project
-ctxflow
-```
-
-On first run, ctxflow will:
-- Use your `git config user.name` as your worker identifier (prompts if not set)
-- Show active tasks or prompt you to create a new one
-- Create the `.ctxflow/` directory (automatically gitignored)
-- Install Claude Code hooks in `.claude/settings.local.json`
-- Start the background sync daemon
-
-You can also directly start a new task:
-
-```bash
-ctxflow start "Implement JWT auth middleware"
-```
-
-#### 2. Code with your LLM
-
-The session is auto-saved, so just launch Claude Code — hooks pick it up automatically:
-
-```bash
-claude
-```
-
-You can also run `ctxflow start` from **within** an existing Claude Code session using the Bash tool. No separate terminal needed.
-
-Several terminals can share one project directory. Each new Claude Code session claims the most recently started ctxflow session that no other Claude session has claimed yet, so run `ctxflow start` and then `claude` in the same terminal before moving to the next one. To pin a session explicitly, `export CTXFLOW_SESSION=<session-id>` before launching `claude`.
-
-From now on, every time Claude uses a tool, it automatically receives context about what your teammates are doing:
+Claude joins a teammate's task when the request continues it, and starts a new one otherwise. It writes a short note on its approach to `.ctxflow/context/<session-id>.md`, and from then on it sees every teammate's task, notes and recently edited files with each prompt and before each tool call:
 
 ```
 [ctxflow] collaboration status:
 - jimin: "User profile API" | Using Drizzle ORM, building REST endpoints
   recent: src/api/users.ts (+CRUD endpoints), src/db/schema.ts (+users table)
-
-[ctxflow] When making key architectural decisions or changing your approach,
-please update .ctxflow/context/<session-id>.md with a brief summary.
 ```
 
-#### 3. Your teammate joins
-
-On another machine (or terminal), your teammate joins an existing task or creates a new one:
-
-```bash
-cd my-project          # same repo, same remote
-ctxflow                # see active tasks and join one
-```
+When two people edit the same file, the summary turns into a detailed warning:
 
 ```
-ctxflow - collaboration status
-
-Active tasks:
-  [1] Implement JWT auth middleware (abc123)
-      stefano (working, just now)
-  [N] Create a new task
-
-Select a task to join, or N to create new:
-```
-
-Or join directly by task ID:
-
-```bash
-ctxflow join abc123
-```
-
-Their Claude instance now automatically sees your work context, and yours sees theirs.
-
-#### 4. Conflict detection
-
-When two workers touch the same file, ctxflow automatically switches to detailed mode:
-
-```
-[ctxflow] collaboration status:
-- jimin: "User profile API" | Drizzle ORM, REST pattern
-  recent: src/api/users.ts (+CRUD endpoints)
-
   ⚠ conflict: src/types/index.ts (stefano, jimin)
-
-[ctxflow] ...
 ```
 
-#### 5. Stop when done
+### Slash commands
+
+You rarely need these, since Claude runs ctxflow itself. They're there when you want to steer it:
+
+| Command | What it does |
+|---------|--------------|
+| `/ctxflow:start <what you're doing>` | Start a task for this session |
+| `/ctxflow:join [task]` | Join a teammate's active task |
+| `/ctxflow:status` | Who is working on what, and whether sync works |
+| `/ctxflow:stop` | Leave the current task |
+| `/ctxflow:resolve` | After a conflicted `git merge`, run `ctxflow resolve` and report what is left |
+| `/ctxflow:init` | Set the repository up for the team (step 2) |
+
+### Updating and removing
 
 ```bash
-ctxflow stop
+claude plugin marketplace update ctxflow && claude plugin update ctxflow@ctxflow   # update
+claude plugin uninstall ctxflow@ctxflow                                            # remove
 ```
 
-If you have multiple active sessions, specify which one:
+### Without the plugin
+
+Use the npm CLI if you run another agent, or want ctxflow in a terminal outside Claude Code:
 
 ```bash
-ctxflow stop --session <session-id>
+git clone https://github.com/torajim/ctxflow.git
+cd ctxflow && npm install && npm run build && npm link
 ```
+
+Then start a session before launching Claude in each terminal:
+
+```bash
+cd my-project
+ctxflow start "Implement JWT auth middleware"   # or `ctxflow` to pick a task interactively
+claude
+```
+
+Without the plugin, `ctxflow start` and `ctxflow join` install the hooks into `.claude/settings.local.json`. If the plugin is enabled, they leave that file alone (and remove hooks an earlier npm install wrote there), so hooks never run twice. Each new Claude session claims the most recently started ctxflow session that no other Claude session has claimed yet; to pin one, `export CTXFLOW_SESSION=<session-id>` before launching `claude`. Remove the CLI with `npm unlink -g ctxflow`.
 
 ## Demo Walkthrough
 
@@ -254,21 +226,22 @@ git add README.md && git commit -m "init"
 git push -u origin main
 ```
 
+Turn ctxflow on for the repo: open `claude` in `/tmp/ctxflow-demo`, run `/ctxflow:init`, exit, and commit what it wrote (with the npm CLI, `ctxflow init` does the same):
+
+```bash
+git add -A && git commit -m "Use ctxflow" && git push
+```
+
+Both terminals below work in this one folder. `CTXFLOW_WORKER` gives each a different name; in a real team, everyone has their own clone and `git config user.name`.
+
 ### Terminal 1 — Stefano
 
 ```bash
 cd /tmp/ctxflow-demo
-export CTXFLOW_WORKER="stefano"
-ctxflow start "Build a shared Todo utility library"
+CTXFLOW_WORKER="stefano" claude
 ```
 
-ctxflow auto-saves the session. Launch Claude Code:
-
-```bash
-claude
-```
-
-Give Claude this exact prompt:
+Trust the folder, then give Claude this exact prompt. Claude starts a ctxflow task for it before writing any code:
 
 ```
 Create a simple Todo utility in TypeScript (plain .ts files, no dependencies):
@@ -284,17 +257,10 @@ Open a **new terminal**:
 
 ```bash
 cd /tmp/ctxflow-demo
-export CTXFLOW_WORKER="jimin"
-ctxflow
+CTXFLOW_WORKER="jimin" claude
 ```
 
-Select the active task from the list. Then launch Claude Code:
-
-```bash
-claude
-```
-
-Now give Claude this prompt:
+Now give Claude this prompt. Claude lists the active tasks, sees Stefano's, and joins or starts its own:
 
 ```
 Create a Todo formatter in TypeScript:
@@ -411,7 +377,10 @@ rm -rf /tmp/ctxflow-demo /tmp/ctxflow-demo-remote.git
 | `ctxflow diff <teammate> [paths...]` | Show a teammate's uncommitted changes |
 | `ctxflow apply <teammate> [paths...]` | Apply a teammate's uncommitted changes to your working tree, unchanged |
 | `ctxflow resolve` | After a conflicted `git merge`, re-merge files against the teammate versions applied with `ctxflow apply`. Works in any clone of the repository, with or without a ctxflow session |
+| `ctxflow init [--marketplace <owner/repo>]` | Set the repository up for the team: writes `.claude/settings.json`, `ctxflow.config.json` and a `.gitignore` entry |
 | `ctxflow debug-hooks` | Verify hook setup and preview injected context |
+
+With the plugin, Claude runs these through its Bash tool (the plugin puts `ctxflow` on that tool's `PATH`). In your own terminal they are available only with the npm CLI.
 
 ### Internal commands (used by hooks)
 
@@ -419,6 +388,7 @@ rm -rf /tmp/ctxflow-demo /tmp/ctxflow-demo-remote.git
 |---------|-------------|
 | `ctxflow context --format <hook\|text>` | Generate context output |
 | `ctxflow on-edit --file <path>` | Record a file change |
+| `ctxflow on-session-start` | Bind a new Claude session to its ctxflow session, or ask Claude to join in a team repo |
 | `ctxflow on-session-end` | Mark worker as idle |
 
 ### Environment Variables
@@ -430,7 +400,7 @@ rm -rf /tmp/ctxflow-demo /tmp/ctxflow-demo-remote.git
 
 ### Configuration
 
-Create an optional `ctxflow.config.json` in your project root to override defaults:
+`ctxflow.config.json` in the project root marks a team repository: when it exists, a Claude session that hasn't joined is asked to join on its first request. `ctxflow init` creates it empty (`{}`). It can also override these defaults:
 
 ```json
 {
@@ -494,10 +464,25 @@ ctxflow includes several hardening measures:
 
 ```bash
 npm install          # install dependencies
-npm run build        # compile TypeScript
+npm run build        # compile TypeScript to dist/ and bundle the plugin CLI
 npm test             # run tests (vitest)
 npm run dev          # watch mode
 ```
+
+The repository is also the plugin marketplace:
+
+```
+.claude-plugin/marketplace.json    # marketplace "ctxflow", lists ./plugin
+plugin/
+├── .claude-plugin/plugin.json
+├── bin/ctxflow                    # launcher, on the Bash tool's PATH
+├── lib/ctxflow.mjs                # src/ bundled with its dependencies (generated)
+├── hooks/hooks.json               # SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop
+├── commands/                      # /ctxflow:start, join, status, stop, resolve, init
+└── skills/team-context/SKILL.md   # when Claude should join, read and write shared context
+```
+
+`plugin/lib/ctxflow.mjs` and `dist/` are committed, because the plugin installs straight from git. Run `npm run build` after changing `src/`; a test fails if the bundle is out of date. To try a local checkout, `claude plugin marketplace add ./` from the repository root and install `ctxflow@ctxflow`.
 
 ## License
 

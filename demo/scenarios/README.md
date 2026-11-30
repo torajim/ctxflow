@@ -1,6 +1,6 @@
 # Reproducing the README scenarios
 
-The README's "See It in Action" section comes from these runs. Each scenario was run twice with the same prompts: once with plain git and once with ctxflow.
+The scenarios in [docs/scenarios.md](../../docs/scenarios.md) come from these runs. Each scenario was run twice with the same prompts: once with plain git and once with ctxflow.
 
 - `../teamtodo/` — the starting app (copy it into a fresh repo; it has no dependencies, Node.js 22.12+)
 - `prompts/s{1,2,3}-{stefano,jimin}.txt` — the exact prompts given to each Claude Code session
@@ -42,4 +42,4 @@ Then run the tests (`JWT_SECRET=dev npm test`).
 
 For scenario 3, merge the branches one after the other (`git merge origin/stefano && git merge origin/jimin`) and look at the conflicts. In the ctxflow run, `ctxflow resolve` then re-merges the conflicted files against the versions Jimin's Claude applied with `ctxflow apply`; it needs nothing but this clone, since it reads those records from the remote's `ctxflow` branch.
 
-Results vary from run to run, since each Claude makes its own choices. The README shows one run of each, unedited.
+Results vary from run to run, since each Claude makes its own choices. The docs show one run of each, unedited.

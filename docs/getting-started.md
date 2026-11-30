@@ -22,7 +22,7 @@ The plugin brings the hooks that share context, the `ctxflow` command (on Claude
 
 ## 2. Set up the repository (once per team)
 
-In Claude Code, run `/ctxflow:init` (or `ctxflow init` in a terminal). It writes three files. Commit and push them:
+In Claude Code, run `/ctxflow:init`. It writes three files. Commit and push them:
 
 | File | What it does |
 |------|--------------|
@@ -32,7 +32,7 @@ In Claude Code, run `/ctxflow:init` (or `ctxflow init` in a terminal). It writes
 
 ## 3. Just work
 
-Each teammate clones the repo, installs the plugin (step 1) if they haven't, runs `claude`, and trusts the folder. That's it. When they give Claude their first request that changes code, Claude joins ctxflow on its own.
+Each teammate clones the repo, installs the plugin (step 1) if they haven't, runs `claude`, and trusts the folder. That's it. When they give Claude their first request that changes code, Claude joins ctxflow on its own, under their `git config user.name`.
 
 From a real run (abridged), where Jimin asks for a web client while Stefano's Claude is switching the API to JWT in another clone:
 
@@ -84,22 +84,3 @@ You rarely need these, since Claude runs ctxflow itself. They're there when you 
 claude plugin marketplace update ctxflow && claude plugin update ctxflow@ctxflow   # update
 claude plugin uninstall ctxflow@ctxflow                                            # remove
 ```
-
-## Without the plugin
-
-Use the npm CLI if you run another agent, or want ctxflow in a terminal outside Claude Code:
-
-```bash
-git clone https://github.com/torajim/ctxflow.git
-cd ctxflow && npm install && npm run build && npm link
-```
-
-Then start a session before launching Claude in each terminal:
-
-```bash
-cd my-project
-ctxflow start "Implement JWT auth middleware"   # or `ctxflow` to pick a task interactively
-claude
-```
-
-Without the plugin, `ctxflow start` and `ctxflow join` install the hooks into `.claude/settings.local.json`. If the plugin is enabled, they leave that file alone (and remove hooks an earlier npm install wrote there), so hooks never run twice. Each new Claude session claims the most recently started ctxflow session that no other Claude session has claimed yet; to pin one, `export CTXFLOW_SESSION=<session-id>` before launching `claude`. Remove the CLI with `npm unlink -g ctxflow`.

@@ -7,7 +7,7 @@
 - **One-line install.** A Claude Code plugin with a bundled CLI: no npm, no build step.
 - **Nothing to learn.** Commit one settings file and every teammate's Claude joins ctxflow by itself on their first request.
 - **Zero config.** Detects the git remote, creates the sync channel and starts syncing on first use.
-- **Session-based.** Each terminal session gets its own session ID — even the same user can run multiple tasks simultaneously.
+- **Session-based.** Each Claude Code session gets its own ctxflow session ID, so even the same user can run several tasks at once.
 - **Local-first.** Works offline, syncs when network is available.
 - **No merge conflicts by design.** Each worker writes only to their own files (keyed by session ID) — structural conflict elimination.
 - **Teammates' code, not just their notes.** Each worker's uncommitted diff is shared too. Claude reads it with `ctxflow diff`, builds on it with `ctxflow apply`, and sees a teammate's changes to a file right before it edits that file.
@@ -52,7 +52,7 @@ This means **N workers can sync simultaneously with zero merge conflicts**.
 |----------|----------|----------|
 | Brief disconnect | Daemon retries next cycle | Automatic |
 | Long offline | Local work continues, others see you as "disconnected" | Catch-up sync on reconnect |
-| Daemon crash | `ctxflow start` auto-restarts it | Automatic |
+| Daemon crash | The next `ctxflow start` or `join` restarts it | Automatic |
 | Worker crash | Heartbeat timeout (60s) → marked disconnected | Automatic |
 | No sessions left | Daemon auto-shuts down | Automatic |
 | Stale locks | Detected by PID + timestamp (120s threshold) | Automatic |

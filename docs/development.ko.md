@@ -4,9 +4,8 @@
 
 ```bash
 npm install          # 의존성 설치
-npm run build        # TypeScript를 dist/로 컴파일하고 플러그인용 CLI 번들 생성
+npm run build        # 타입 검사 후 src/를 plugin/lib/ctxflow.mjs로 번들
 npm test             # 테스트 실행 (vitest)
-npm run dev          # 감시 모드
 ```
 
 이 저장소는 플러그인 마켓플레이스이기도 합니다:
@@ -22,4 +21,4 @@ plugin/
 └── skills/team-context/SKILL.md   # Claude가 언제 참여하고 공유 컨텍스트를 읽고 쓸지
 ```
 
-플러그인은 git에서 바로 설치되기 때문에 `plugin/lib/ctxflow.mjs`와 `dist/`를 커밋합니다. `src/`를 바꾼 뒤에는 `npm run build`를 실행하세요. 번들이 오래되면 테스트가 실패합니다. 로컬 체크아웃을 시험하려면 저장소 루트에서 `claude plugin marketplace add ./`를 실행하고 `ctxflow@ctxflow`를 설치합니다.
+플러그인은 git에서 바로 설치되기 때문에 `plugin/lib/ctxflow.mjs`를 커밋합니다. `src/`를 바꾼 뒤에는 `npm run build`를 실행하세요. 번들이 오래되면 테스트가 실패합니다. 로컬 체크아웃을 시험하려면 저장소 루트에서 `claude plugin marketplace add ./`를 실행하고 `ctxflow@ctxflow`를 설치합니다.

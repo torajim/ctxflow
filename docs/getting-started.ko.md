@@ -22,7 +22,7 @@ Claude Code 안에서는 `/plugin install ctxflow --marketplace torajim/ctxflow`
 
 ## 2. 저장소 설정 (팀마다 한 번)
 
-Claude Code에서 `/ctxflow:init`을 실행합니다(터미널에서는 `ctxflow init`). 파일 세 개를 만들어 주니 커밋하고 push하세요.
+Claude Code에서 `/ctxflow:init`을 실행합니다. 파일 세 개를 만들어 주니 커밋하고 push하세요.
 
 | 파일 | 역할 |
 |------|------|
@@ -32,7 +32,7 @@ Claude Code에서 `/ctxflow:init`을 실행합니다(터미널에서는 `ctxflow
 
 ## 3. 그냥 일하기
 
-팀원은 저장소를 clone하고, 플러그인이 없다면 1단계로 설치하고, `claude`를 실행해 폴더를 신뢰하면 끝입니다. 코드를 바꾸는 첫 요청을 받으면 Claude가 스스로 ctxflow에 참여합니다.
+팀원은 저장소를 clone하고, 플러그인이 없다면 1단계로 설치하고, `claude`를 실행해 폴더를 신뢰하면 끝입니다. 코드를 바꾸는 첫 요청을 받으면 Claude가 스스로 ctxflow에 참여하고, 팀원에게는 `git config user.name`으로 보입니다.
 
 아래는 실제 실행 기록(일부 생략)입니다. Stefano의 Claude가 다른 clone에서 API를 JWT로 바꾸는 동안, Jimin이 웹 클라이언트를 요청한 경우입니다.
 
@@ -84,22 +84,3 @@ Claude가 ctxflow를 직접 실행하기 때문에 쓸 일은 많지 않습니�
 claude plugin marketplace update ctxflow && claude plugin update ctxflow@ctxflow   # 업데이트
 claude plugin uninstall ctxflow@ctxflow                                            # 삭제
 ```
-
-## 플러그인 없이 쓰기
-
-다른 에이전트를 쓰거나 Claude Code 밖의 터미널에서 ctxflow를 쓰려면 npm CLI를 설치합니다.
-
-```bash
-git clone https://github.com/torajim/ctxflow.git
-cd ctxflow && npm install && npm run build && npm link
-```
-
-그런 다음 터미널마다 Claude를 켜기 전에 세션을 시작합니다.
-
-```bash
-cd my-project
-ctxflow start "JWT 인증 미들웨어 구현"   # 또는 `ctxflow`로 작업을 골라 참여
-claude
-```
-
-플러그인이 없으면 `ctxflow start`와 `ctxflow join`이 `.claude/settings.local.json`에 훅을 설치합니다. 플러그인이 켜져 있으면 이 파일을 건드리지 않고, 예전 npm 설치가 남긴 훅은 지워서 훅이 두 번 실행되지 않게 합니다. 새 Claude 세션은 아직 다른 Claude 세션이 가져가지 않은 가장 최근 ctxflow 세션을 가져갑니다. 특정 세션에 고정하려면 `claude` 실행 전에 `export CTXFLOW_SESSION=<session-id>`를 설정하세요. CLI 삭제는 `npm unlink -g ctxflow`입니다.

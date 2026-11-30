@@ -4,15 +4,15 @@
 
 Three everyday situations on a small team app ([`demo/teamtodo`](../demo/teamtodo): an HTTP API, SQLite and a web client). In each one, Stefano and Jimin work in **separate clones**, each with their own Claude Code session, on two branches that a lead merges at the end. Neither side commits, pushes or pulls while working.
 
-We ran every scenario twice with the same prompts: once with plain git, once with ctxflow. Everything below is a real, unedited capture from those runs.
+We ran every scenario twice with the same prompts: once in a plain git repository, once in a repository set up for ctxflow with `/ctxflow:init`. Both times, each of them just opened `claude` in their clone and typed the request. In the ctxflow runs, each Claude joined ctxflow by itself on that first request; nobody ran a ctxflow command. Everything below is a real, unedited capture from those runs.
 
 | Situation | Plain git | With ctxflow |
 |---|---|---|
-| 1. Backend moves login from cookies to JWT while the web client is being written | Merges cleanly. **Login is broken**: every call after login gets `401` | Client was written for JWT on top of Stefano's code. Login works, 6 of 6 tests pass |
-| 2. One person renames a DB column while another writes a report on that table | Merges cleanly. **The report crashes**: `no such column: t.user_id` | Report is built on the renamed column. No fallback code, 6 of 6 tests pass |
-| 3. Both add rate limiting to the same API | **4 files in conflict**, including two competing rate limiter modules | Separate modules. The one line both had to change is settled by `ctxflow resolve`; 16 of 16 tests pass |
+| 1. Backend moves login from cookies to JWT while the web client is being written | Merges cleanly. **Login is broken**: every call after login gets `401` | Client was written for JWT on top of Stefano's code. Login works, 8 of 8 tests pass |
+| 2. One person renames a DB column while another writes a report on that table | Merges cleanly. **The report crashes**: `no such column: t.user_id` | Report is built on the renamed column. No fallback code, 5 of 5 tests pass |
+| 3. Both add rate limiting to the same API | **4 files in conflict**, including two competing rate limiter modules | Separate modules. The one line both had to change is settled by `/ctxflow:resolve`; 19 of 19 tests pass |
 
-What makes the difference is that each Claude sees its teammate's **uncommitted code**, not just their notes. ctxflow shares each worker's diff, tells Claude the branches will be merged, and gives it `ctxflow diff` and `ctxflow apply` to read that code and build on it unchanged. Identical changes merge cleanly in git, and where both sides had to edit the same line, ctxflow remembers which version was applied so `ctxflow resolve` can finish the merge.
+What makes the difference is that each Claude sees its teammate's **uncommitted code**, not just their notes. ctxflow shares each worker's diff, tells Claude the branches will be merged, and gives it `ctxflow diff` and `ctxflow apply` to read that code and build on it unchanged. Identical changes merge cleanly in git, and where both sides had to edit the same line, ctxflow remembers which version was applied so `/ctxflow:resolve` can finish the merge.
 
 ## 1. Auth contract change: cookies → JWT
 
@@ -22,9 +22,9 @@ Stefano switches the API from a session cookie to JWT `Bearer` tokens for an upc
 
 <p align="center"><img src="assets/screenshots/scenarios/s1-plain-lead.png" alt="After merging, git reports no conflicts but the web client gets 401 and tests fail" width="820" /></p>
 
-**With ctxflow.** Jimin's Claude sees Stefano's uncommitted switch to JWT, applies it unchanged and writes the client against it:
+**With ctxflow.** Jimin's Claude joins ctxflow, sees Stefano's uncommitted switch to JWT, applies it unchanged and writes the client against it:
 
-<p align="center"><img src="assets/screenshots/scenarios/s1-ctx-jimin.png" alt="Jimin's Claude explains it wrote the client for JWT because stefano's uncommitted changes switch to it, and applied them with ctxflow apply" width="820" /></p>
+<p align="center"><img src="assets/screenshots/scenarios/s1-ctx-jimin.png" alt="Jimin's Claude explains it wrote the client for JWT because stefano's uncommitted work replaces the cookie, pulled that work in with ctxflow apply, and started a ctxflow task" width="820" /></p>
 
 <p align="center"><img src="assets/screenshots/scenarios/s1-ctx-lead.png" alt="After merging, the web client logs in and loads todos, and all tests pass" width="820" /></p>
 
@@ -38,9 +38,9 @@ Stefano renames `todos.user_id` to `owner_id` (with a migration). Then Jimin ask
 
 **With ctxflow.** Jimin's Claude brings the rename into its checkout with `ctxflow apply`, so the report and its tests run against the real schema, with no code for the old column:
 
-<p align="center"><img src="assets/screenshots/scenarios/s2-ctx-jimin.png" alt="Jimin's Claude says it copied stefano's rename unchanged with ctxflow apply and added nothing for the old user_id name" width="820" /></p>
+<p align="center"><img src="assets/screenshots/scenarios/s2-ctx-jimin.png" alt="Jimin's Claude says stefano is renaming user_id to owner_id, so it wrote the query against owner_id and copied his changes into the checkout without editing them" width="820" /></p>
 
-<p align="center"><img src="assets/screenshots/scenarios/s2-ctx-lead.png" alt="After merging, the weekly report runs and all 6 tests pass" width="820" /></p>
+<p align="center"><img src="assets/screenshots/scenarios/s2-ctx-lead.png" alt="After merging, the weekly report runs and all 5 tests pass" width="820" /></p>
 
 ## 3. Duplicate work: rate limiting
 
@@ -52,10 +52,14 @@ A security review asks Stefano to rate-limit failed logins. The same day, Jimin 
 
 **With ctxflow.** Jimin's Claude reads Stefano's limiter, keeps its own in a separate module and builds on Stefano's `createServer` options. Adding its option meant changing one line Stefano had changed too, and it said so:
 
-<p align="center"><img src="assets/screenshots/scenarios/s3-ctx-jimin.png" alt="Jimin's Claude explains it applied stefano's work, left his lines alone except the createServer signature, and that ctxflow resolve should settle that line" width="820" /></p>
+<p align="center"><img src="assets/screenshots/scenarios/s3-ctx-jimin.png" alt="Jimin's Claude explains it applied stefano's files unchanged and built on them, that it added ipLimiter to his createServer signature, and that ctxflow resolve can settle that line" width="820" /></p>
 
-Git still stops on that line, because it compares both branches with the old code. `ctxflow resolve` merges it again against the version Jimin applied, where only Jimin's edit remains:
+Git still stops on that line, because it compares both branches with the old code:
 
-<p align="center"><img src="assets/screenshots/scenarios/s3-ctx-lead.png" alt="git merge reports one conflict in src/server.js, ctxflow resolve resolves it, and all 16 tests pass" width="820" /></p>
+<p align="center"><img src="assets/screenshots/scenarios/s3-ctx-lead.png" alt="git merge reports one conflict in src/server.js" width="820" /></p>
+
+The lead opens Claude in the merge and types `/ctxflow:resolve`. It merges that file again against the version Jimin applied, where only Jimin's edit remains:
+
+<p align="center"><img src="assets/screenshots/scenarios/s3-ctx-resolve.png" alt="In the lead's Claude, /ctxflow:resolve resolves src/server.js on stefano's version, leaves no conflicts, and all 19 tests pass" width="820" /></p>
 
 Nobody sent a message in any of these runs. To reproduce them, see [`demo/scenarios`](../demo/scenarios).

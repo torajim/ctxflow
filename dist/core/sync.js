@@ -147,7 +147,13 @@ function sleep(ms) {
 }
 /** Files owned by the given sessions (relative to .ctxflow). Only their owner ever writes them. */
 function ownedFiles(sessionIds) {
-    return sessionIds.flatMap((id) => [`workers/${id}.json`, `context/${id}.md`]);
+    return sessionIds.flatMap((id) => [
+        `workers/${id}.json`,
+        `context/${id}.md`,
+        `changes/${id}.patch`,
+        `changes/${id}.json`,
+        `applied/${id}.json`,
+    ]);
 }
 async function commitLocalState(git, sessionIds) {
     const filesToStage = ownedFiles(sessionIds);

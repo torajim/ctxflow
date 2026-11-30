@@ -18,45 +18,45 @@
 
 ## 실제 동작 화면
 
-작은 팀 앱([`demo/teamtodo`](demo/teamtodo): HTTP API, SQLite, 웹 클라이언트)에서 흔히 겪는 세 가지 상황입니다. 각 상황에서 Stefano와 Jimin은 **서로 다른 클론**에서 각자 Claude Code로 작업하고, 마지막에 리드가 두 브랜치를 머지합니다. 작업 중에는 서로의 코드를 pull하지 않습니다.
+작은 팀 앱([`demo/teamtodo`](demo/teamtodo): HTTP API, SQLite, 웹 클라이언트)에서 흔히 겪는 세 가지 상황입니다. 각 상황에서 Stefano와 Jimin은 **서로 다른 클론**에서 각자 Claude Code로 작업하고, 마지막에 리드가 두 브랜치를 머지합니다. 작업 중에는 둘 다 커밋, push, pull을 하지 않습니다.
 
 모든 시나리오를 같은 프롬프트로 두 번씩 돌렸습니다. 한 번은 git만으로, 한 번은 ctxflow와 함께입니다. 아래 화면은 모두 그 실행에서 그대로 캡처한 것입니다.
 
 | 상황 | git만 사용 | ctxflow 사용 |
 |---|---|---|
-| 1. 웹 클라이언트를 만드는 동안 백엔드가 로그인을 쿠키에서 JWT로 변경 | 충돌 없이 머지됨. **로그인 불가**: 로그인 후 모든 요청이 `401` | 처음부터 JWT 기준으로 클라이언트 작성. 로그인 정상 |
-| 2. 한 명이 DB 컬럼 이름을 바꾸는 동안 다른 사람이 그 테이블로 리포트 작성 | 충돌 없이 머지됨. **리포트 실행 실패**: `no such column: t.user_id` | 바뀐 컬럼 이름을 따라 작성. 머지된 스키마에서 정상 동작 |
-| 3. 두 사람이 같은 API에 각자 요청 제한(rate limit) 추가 | 같은 이름의 `src/rateLimit.js`가 두 개. **파일 3개 충돌** | 모듈은 분리하고 `createServer` 옵션 모양을 맞춤. **두 줄짜리 충돌 1곳**, 양쪽을 살리면 테스트 15개 모두 통과 |
+| 1. 웹 클라이언트를 만드는 동안 백엔드가 로그인을 쿠키에서 JWT로 변경 | 충돌 없이 머지됨. **로그인 불가**: 로그인 후 모든 요청이 `401` | Stefano의 코드 위에서 JWT 기준으로 클라이언트 작성. 로그인 정상, 테스트 6개 모두 통과 |
+| 2. 한 명이 DB 컬럼 이름을 바꾸는 동안 다른 사람이 그 테이블로 리포트 작성 | 충돌 없이 머지됨. **리포트 실행 실패**: `no such column: t.user_id` | 바뀐 컬럼 위에서 리포트 작성. 대체 코드 없음, 테스트 6개 모두 통과 |
+| 3. 두 사람이 같은 API에 각자 요청 제한(rate limit) 추가 | 경쟁하는 제한 모듈 두 개를 포함해 **파일 4개 충돌** | 모듈은 분리. 양쪽이 모두 고쳐야 했던 한 줄은 `ctxflow resolve`가 해결, 테스트 16개 모두 통과 |
+
+차이를 만드는 건 각 Claude가 팀원의 메모뿐 아니라 **커밋하지 않은 코드**까지 본다는 점입니다. ctxflow는 작업자마다 diff를 공유하고, 브랜치가 결국 머지된다는 사실을 알려 주며, 그 코드를 읽고(`ctxflow diff`) 그대로 가져와 그 위에서 작업할(`ctxflow apply`) 수 있게 합니다. git은 똑같은 변경을 깔끔하게 머지하고, 양쪽이 같은 줄을 고쳐야 했던 경우에는 어떤 버전을 가져왔는지 ctxflow가 기억해 두었다가 `ctxflow resolve`로 머지를 마무리합니다.
 
 ### 1. 인증 계약 변경: 쿠키 → JWT
 
-Stefano는 곧 나올 모바일 앱 때문에 API 인증을 세션 쿠키에서 JWT `Bearer` 토큰으로 바꿉니다. 같은 시각 Jimin은 Claude에게 웹 클라이언트를 만들어 달라고 하면서 "`src/` 서버의 인증 방식을 참고하라"고 합니다. Jimin의 체크아웃에는 아직 쿠키 서버가 있습니다.
+Stefano는 곧 나올 모바일 앱 때문에 API 인증을 세션 쿠키에서 JWT `Bearer` 토큰으로 바꿉니다. 이어서 Jimin은 Claude에게 웹 클라이언트를 만들어 달라고 하면서 "`src/` 서버의 인증 방식을 참고하라"고 합니다. Jimin의 체크아웃에는 아직 쿠키 서버가 있습니다.
 
 **git만 사용.** Jimin의 Claude는 쿠키 코드를 읽고 쿠키 기반 클라이언트를 만듭니다. git 입장에서는 서로 다른 파일이라 아무 말 없이 머지됩니다. 문제는 누군가 로그인할 때 드러납니다.
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s1-plain-lead.png" alt="머지 후 git은 충돌이 없다고 하지만 웹 클라이언트가 401 not logged in을 받는 화면" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-plain-lead.png" alt="머지 후 git은 충돌이 없다고 하지만 웹 클라이언트가 401을 받고 테스트가 실패하는 화면" width="820" /></p>
 
-**ctxflow 사용.** 코드는 Jimin 쪽에 아직 없지만, Jimin의 Claude가 Stefano의 변경 메모를 보고 새 계약에 맞춰 클라이언트를 작성합니다.
+**ctxflow 사용.** Jimin의 Claude는 Stefano가 아직 커밋하지 않은 JWT 전환 코드를 보고, 그대로 가져와 그 위에서 클라이언트를 작성합니다.
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-jimin.png" alt="Jimin의 Claude가 Stefano의 공유 메모에 JWT로 바뀐다고 되어 있어 Bearer 토큰 방식으로 만들었다고 설명하는 화면" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-jimin.png" alt="Jimin의 Claude가 stefano의 커밋 전 변경이 JWT로 바뀌므로 JWT 기준으로 작성했고 ctxflow apply로 그 변경을 가져왔다고 설명하는 화면" width="820" /></p>
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-lead.png" alt="머지 후 웹 클라이언트가 로그인하고 할 일 목록을 불러오는 화면" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-lead.png" alt="머지 후 웹 클라이언트가 로그인하고 할 일을 불러오며 테스트가 모두 통과하는 화면" width="820" /></p>
 
 ### 2. 스키마 변경: `user_id` → `owner_id`
 
-Stefano는 `todos.user_id`를 `owner_id`로 바꿉니다(마이그레이션 포함). 그 사이 Jimin은 `users`와 `todos`를 SQL 한 번으로 묶는 주간 완료율 리포트를 요청합니다.
+Stefano는 `todos.user_id`를 `owner_id`로 바꿉니다(마이그레이션 포함). 이어서 Jimin은 `users`와 `todos`를 SQL 한 번으로 묶는 주간 완료율 리포트를 요청합니다.
 
 **git만 사용.** 리포트가 `user_id` 기준으로 작성되어, 머지 후에는 없는 컬럼을 찾습니다.
 
 <p align="center"><img src="docs/assets/screenshots/scenarios/s2-plain-lead.png" alt="머지 후 주간 리포트가 no such column: t.user_id로 실패하는 화면" width="820" /></p>
 
-**ctxflow 사용.** 이름 변경이 머지되기도 전에 Jimin의 Claude가 이미 알고 있습니다.
+**ctxflow 사용.** Jimin의 Claude가 `ctxflow apply`로 이름 변경을 체크아웃에 가져와서, 리포트와 테스트가 실제 스키마 위에서 돌아갑니다. 옛 컬럼을 위한 코드는 넣지 않습니다.
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-jimin.png" alt="Jimin의 Claude가 stefano의 메모에서 컬럼 이름 변경을 보고 owner_id에 맞춰 리포트를 작성했다고 설명하는 화면" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-jimin.png" alt="Jimin의 Claude가 stefano의 이름 변경을 ctxflow apply로 그대로 가져왔고 옛 user_id를 위한 코드는 넣지 않았다고 설명하는 화면" width="820" /></p>
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-lead.png" alt="머지 후 주간 리포트가 정상 실행되는 화면" width="820" /></p>
-
-남은 부분도 하나 있습니다. 이름 변경이 머지되기 전 기간을 위해 Jimin의 Claude가 대체 처리와 함께 컬럼 이름을 직접 바꾸는 테스트를 넣었는데, 머지 후에는 이미 이름이 바뀌어 있어 그 테스트 하나가 실패합니다(7개 중 6개 통과). Claude는 요약에서 이름 변경이 머지되면 대체 처리를 지우라고 미리 적어 두었습니다.
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-lead.png" alt="머지 후 주간 리포트가 정상 실행되고 테스트 6개가 모두 통과하는 화면" width="820" /></p>
 
 ### 3. 중복 작업: 요청 제한
 
@@ -64,15 +64,15 @@ Stefano는 `todos.user_id`를 `owner_id`로 바꿉니다(마이그레이션 포�
 
 **git만 사용.** 두 Claude가 각자 다른 설계로 `src/rateLimit.js`를 만들고, 둘 다 `src/server.js`를 고칩니다.
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s3-plain-lead.png" alt="git merge가 src/rateLimit.js, src/server.js, test/rateLimit.test.js에서 충돌을 보고하는 화면" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-plain-lead.png" alt="git merge가 README.md, src/rateLimit.js, src/server.js, test/rateLimit.test.js에서 충돌을 보고하는 화면" width="820" /></p>
 
-**ctxflow 사용.** Jimin의 Claude는 Stefano의 제한 모듈과 바뀐 `createServer` 옵션 모양을 보고, 모듈은 따로 두되 같은 모양을 따릅니다.
+**ctxflow 사용.** Jimin의 Claude는 Stefano의 제한 모듈을 읽고, 자기 모듈은 따로 두면서 Stefano의 `createServer` 옵션 위에 옵션을 추가합니다. 그러려면 Stefano도 고친 줄 하나를 바꿔야 했고, Claude는 그 사실을 미리 알렸습니다.
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-jimin.png" alt="Jimin의 Claude가 Stefano의 createServer 옵션 모양에 맞췄으니 머지 때 한 줄만 합치면 된다고 설명하는 화면" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-jimin.png" alt="Jimin의 Claude가 stefano의 작업을 가져와 createServer 시그니처 한 줄 외에는 그대로 두었고 그 줄은 ctxflow resolve로 해결된다고 설명하는 화면" width="820" /></p>
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-lead.png" alt="git merge가 src/server.js 한 곳에서만 충돌을 보고하는 화면" width="820" /></p>
+git은 두 브랜치를 옛 코드와 비교하기 때문에 그 줄에서 여전히 멈춥니다. `ctxflow resolve`는 Jimin이 가져온 버전을 기준으로 다시 머지하고, 그러면 Jimin의 수정만 남습니다.
 
-남은 충돌은 import 목록과 `createServer` 시그니처입니다. 양쪽을 모두 살려 `{ loginLimiter, rateLimiter }`로 합치면 테스트 15개가 모두 통과합니다.
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-lead.png" alt="git merge가 src/server.js 한 곳에서 충돌을 보고하고 ctxflow resolve가 해결한 뒤 테스트 16개가 모두 통과하는 화면" width="820" /></p>
 
 어느 실행에서도 두 사람은 메시지를 주고받지 않았습니다. 직접 재현하려면 [`demo/scenarios`](demo/scenarios)를 보세요. 아래 [데모 실행 가이드](#데모-실행-가이드)는 폴더 하나로 줄인 간단한 버전입니다.
 
@@ -83,6 +83,8 @@ Stefano는 `todos.user_id`를 `owner_id`로 바꿉니다(마이그레이션 포�
 - **세션 기반.** 각 터미널 세션이 고유 세션 ID를 부여받아, 같은 사용자도 여러 작업을 동시에 수행 가능.
 - **로컬 우선.** 오프라인에서도 작동, 네트워크 가능 시 동기화.
 - **설계상 머지 충돌 없음.** 각 워커가 자기 파일만 수정 (세션 ID 기반) — 구조적으로 충돌 불가능.
+- **메모뿐 아니라 팀원의 코드까지.** 각 작업자의 커밋 전 diff도 공유합니다. Claude는 `ctxflow diff`로 읽고, `ctxflow apply`로 그 위에서 작업하며, 팀원이 바꾼 파일을 수정하기 직전에 그 변경을 바로 봅니다.
+- **머지를 전제로 동작.** 브랜치가 결국 머지된다는 걸 Claude에게 알려 주므로, 보이지 않는 코드에 대비한 우회 코드 대신 머지 후 상태를 기준으로 작성합니다. 양쪽이 같은 줄을 고쳐야 했던 충돌은 `ctxflow resolve`가 해결합니다.
 - **적응적 컨텍스트 주입.** 평소엔 요약, 파일 겹침 감지 시 상세 경고.
 - **백그라운드 데몬.** 설정 가능한 동기화 주기 (기본 5초), 사용자에게 투명하게 동작.
 - **보안 강화.** 경로 탐색 방지, 입력 크기 제한, 원자적 파일 연산, lock 만료 감지.
@@ -380,6 +382,11 @@ rm -rf /tmp/ctxflow-demo /tmp/ctxflow-demo-remote.git
 │   └── {claude-session-id}        # Claude Code 세션 → ctxflow 세션 연결 (로컬 전용)
 ├── context/
 │   └── {session-id}.md            # 접근 방식 메모 (LLM이 작성)
+├── changes/
+│   ├── {session-id}.patch         # 공유 기준 커밋 대비 커밋 전 diff
+│   └── {session-id}.json          # 그 diff의 파일별 요약
+├── applied/
+│   └── {session-id}.json          # `ctxflow apply`로 가져온 팀원 버전 기록
 ├── locks/
 │   └── {name}.lock/               # 원자적 디렉토리 기반 lock
 ├── .sync/                         # orphan branch 동기화용 git 저장소
@@ -401,6 +408,9 @@ rm -rf /tmp/ctxflow-demo /tmp/ctxflow-demo-remote.git
 | `ctxflow stop` | 현재 작업 중단 |
 | `ctxflow stop --session <id>` | 특정 세션 중단 |
 | `ctxflow cleanup` | 비활성 워커 및 완료 태스크 정리 |
+| `ctxflow diff <팀원> [경로...]` | 팀원의 커밋 전 변경 보기 |
+| `ctxflow apply <팀원> [경로...]` | 팀원의 커밋 전 변경을 내 작업 트리에 그대로 적용 |
+| `ctxflow resolve` | 충돌 난 `git merge` 뒤에, `ctxflow apply`로 가져온 팀원 버전을 기준으로 파일을 다시 머지. ctxflow 세션 없이도 저장소의 어느 클론에서나 동작 |
 | `ctxflow debug-hooks` | hook 설정 확인 및 주입될 컨텍스트 미리보기 |
 
 ### 내부 명령어 (훅에서 사용)
@@ -431,9 +441,12 @@ rm -rf /tmp/ctxflow-demo /tmp/ctxflow-demo-remote.git
   "pushRetryBaseMs": 500,
   "conflictWindowMs": 7200000,
   "heartbeatIntervalMs": 20000,
-  "maxSyncCommits": 200
+  "maxSyncCommits": 200,
+  "shareChanges": true
 }
 ```
+
+`shareChanges: false`로 두면 커밋 전 diff를 공유하지 않습니다. 팀원은 메모와 파일 목록만 보게 됩니다.
 
 데몬 재시작 없이 변경사항이 자동 반영됩니다.
 
@@ -445,7 +458,7 @@ ctxflow는 `ctxflow`라는 이름의 **git orphan branch**를 동기화 채널�
 2. 각 워커는 자기 파일만 수정합니다 (`workers/{session-id}.json`, `context/{session-id}.md`)
 3. 백그라운드 데몬이 설정 가능한 간격으로 push/pull합니다 (기본 5초)
 4. 파일이 겹치지 않으므로 `git rebase`는 항상 깨끗하게 성공합니다
-5. 변화가 없으면 하트비트만 `heartbeatIntervalMs`(기본 20초)마다 커밋됩니다
+5. 변화가 없으면 하트비트만 `heartbeatIntervalMs`(기본 20초)마다 커밋됩니다. 커밋 전 diff는 하트비트(그리고 Claude의 턴이 끝날 때)와 함께 갱신되므로, 코드 공유 때문에 커밋이 따로 늘지 않습니다
 6. 브랜치 커밋이 `maxSyncCommits`(기본 200)를 넘으면 같은 내용의 커밋 하나로 압축되고, 다른 워커는 다음 동기화 때 압축된 브랜치를 자동으로 받습니다
 
 충돌 경고는 작업 중(`working`)이거나 턴 사이 대기(`idle`)인 워커가 최근 `conflictWindowMs`(기본 2시간) 안에 같은 파일을 수정했을 때 표시됩니다.
@@ -474,6 +487,7 @@ ctxflow에는 다음과 같은 보안 강화 조치가 포함되어 있습니다
 - **ID 위생 처리.** 모든 태스크/세션 ID는 `[\w-]+` 패턴과 128자 제한으로 검증됩니다.
 - **에러 경계.** 모든 CLI 명령이 try-catch로 감싸져 예상치 못한 크래시를 방지합니다.
 - **팀원 노트 크기 제한과 구분 표기.** 주입되는 팀원 접근 방식 노트는 1인당 2,000자로 제한되며, 지시가 아니라 상대 작업에 대한 정보라고 표시됩니다.
+- **커밋 전 코드가 공유 브랜치로 올라갑니다.** `shareChanges`가 켜져 있으면(기본값) 공유 기준 커밋 대비 diff를 같은 원격의 `ctxflow` 브랜치에 push합니다. git이 커밋할 파일만 포함하고(`.gitignore` 준수, `.ctxflow/`와 `.claude/`는 항상 제외), 256KB가 넘는 diff는 파일 목록으로 대체합니다.
 - **셸 없이 git 직접 실행.** 동기화는 `git` CLI를 인자 배열로 실행하고(셸 미사용), 사용자의 git 설정(SSH, 인증, 프록시)은 그대로 쓰며, 자동 생성 커밋에는 사용자의 커밋 훅과 서명을 적용하지 않습니다.
 
 ## 개발

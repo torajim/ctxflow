@@ -15,7 +15,15 @@ export interface CtxflowConfig {
   heartbeatIntervalMs: number;
   /** Squash the shared ctxflow branch to one commit once it grows past this. */
   maxSyncCommits: number;
+  /**
+   * Publish this worker's uncommitted diff to teammates (`ctxflow diff`/`apply`).
+   * Only files git would commit are included (.gitignore is respected). The diff is
+   * refreshed together with the heartbeat, so it rides in the same sync commit.
+   */
+  shareChanges: boolean;
 }
+
+type NumericKey = { [K in keyof CtxflowConfig]: CtxflowConfig[K] extends number ? K : never }[keyof CtxflowConfig];
 
 const DEFAULT_CONFIG: CtxflowConfig = {
   syncIntervalMs: 5_000,
@@ -27,6 +35,7 @@ const DEFAULT_CONFIG: CtxflowConfig = {
   conflictWindowMs: 2 * 60 * 60 * 1000,
   heartbeatIntervalMs: 20_000,
   maxSyncCommits: 200,
+  shareChanges: true,
 };
 
 let cachedConfig: CtxflowConfig | null = null;
@@ -34,7 +43,7 @@ let cachedConfigMtime: number = 0;
 
 function validateConfig(raw: Record<string, unknown>): Partial<CtxflowConfig> {
   const result: Partial<CtxflowConfig> = {};
-  const numericKeys: (keyof CtxflowConfig)[] = [
+  const numericKeys: NumericKey[] = [
     "syncIntervalMs",
     "inactiveThresholdMs",
     "maxFilesTouched",
@@ -53,6 +62,7 @@ function validateConfig(raw: Record<string, unknown>): Partial<CtxflowConfig> {
       }
     }
   }
+  if (typeof raw.shareChanges === "boolean") result.shareChanges = raw.shareChanges;
   return result;
 }
 

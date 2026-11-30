@@ -18,45 +18,45 @@ When multiple developers vibe-code on the same project with LLM assistants, each
 
 ## See It in Action
 
-Three everyday situations on a small team app ([`demo/teamtodo`](demo/teamtodo): an HTTP API, SQLite and a web client). In each one, Stefano and Jimin work in **separate clones**, each with their own Claude Code session, on two branches that a lead merges at the end. Neither side pulls the other's code while working.
+Three everyday situations on a small team app ([`demo/teamtodo`](demo/teamtodo): an HTTP API, SQLite and a web client). In each one, Stefano and Jimin work in **separate clones**, each with their own Claude Code session, on two branches that a lead merges at the end. Neither side commits, pushes or pulls while working.
 
 We ran every scenario twice with the same prompts: once with plain git, once with ctxflow. Everything below is a real, unedited capture from those runs.
 
 | Situation | Plain git | With ctxflow |
 |---|---|---|
-| 1. Backend moves login from cookies to JWT while the web client is being written | Merges cleanly. **Login is broken**: every call after login gets `401` | Client was written for JWT from the start. Login works |
-| 2. One person renames a DB column while another writes a report on that table | Merges cleanly. **The report crashes**: `no such column: t.user_id` | Report follows the new column name. Works on the merged schema |
-| 3. Both add rate limiting to the same API | Two competing `src/rateLimit.js` files. **3 files in conflict** | Separate modules, same `createServer` options shape. **1 two-line conflict**; keeping both lines passes all 15 tests |
+| 1. Backend moves login from cookies to JWT while the web client is being written | Merges cleanly. **Login is broken**: every call after login gets `401` | Client was written for JWT on top of Stefano's code. Login works, 6 of 6 tests pass |
+| 2. One person renames a DB column while another writes a report on that table | Merges cleanly. **The report crashes**: `no such column: t.user_id` | Report is built on the renamed column. No fallback code, 6 of 6 tests pass |
+| 3. Both add rate limiting to the same API | **4 files in conflict**, including two competing rate limiter modules | Separate modules. The one line both had to change is settled by `ctxflow resolve`; 16 of 16 tests pass |
+
+What makes the difference is that each Claude sees its teammate's **uncommitted code**, not just their notes. ctxflow shares each worker's diff, tells Claude the branches will be merged, and gives it `ctxflow diff` and `ctxflow apply` to read that code and build on it unchanged. Identical changes merge cleanly in git, and where both sides had to edit the same line, ctxflow remembers which version was applied so `ctxflow resolve` can finish the merge.
 
 ### 1. Auth contract change: cookies → JWT
 
-Stefano switches the API from a session cookie to JWT `Bearer` tokens for an upcoming mobile app. At the same time Jimin asks Claude to write the web client, "based on how the server in `src/` handles auth". Jimin's checkout still has the cookie server.
+Stefano switches the API from a session cookie to JWT `Bearer` tokens for an upcoming mobile app. Then Jimin asks Claude to write the web client, "based on how the server in `src/` handles auth". Jimin's checkout still has the cookie server.
 
 **Plain git.** Jimin's Claude reads the cookie code and builds a cookie client. Git sees two unrelated files and merges without a word. The bug shows up only when someone logs in:
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s1-plain-lead.png" alt="After merging, git reports no conflicts but the web client gets 401 not logged in" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-plain-lead.png" alt="After merging, git reports no conflicts but the web client gets 401 and tests fail" width="820" /></p>
 
-**With ctxflow.** Jimin's Claude sees Stefano's note about the switch, even though the code isn't in Jimin's checkout, and writes the client against the new contract:
+**With ctxflow.** Jimin's Claude sees Stefano's uncommitted switch to JWT, applies it unchanged and writes the client against it:
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-jimin.png" alt="Jimin's Claude explains it used JWT Bearer tokens because Stefano's shared notes say the API is switching to JWT" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-jimin.png" alt="Jimin's Claude explains it wrote the client for JWT because stefano's uncommitted changes switch to it, and applied them with ctxflow apply" width="820" /></p>
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-lead.png" alt="After merging, the web client logs in and loads todos" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s1-ctx-lead.png" alt="After merging, the web client logs in and loads todos, and all tests pass" width="820" /></p>
 
 ### 2. Schema change: `user_id` → `owner_id`
 
-Stefano renames `todos.user_id` to `owner_id` (with a migration). Meanwhile Jimin asks for a weekly completion report written as one SQL query over `users` and `todos`.
+Stefano renames `todos.user_id` to `owner_id` (with a migration). Then Jimin asks for a weekly completion report written as one SQL query over `users` and `todos`.
 
 **Plain git.** The report is written against `user_id`, which no longer exists after the merge:
 
 <p align="center"><img src="docs/assets/screenshots/scenarios/s2-plain-lead.png" alt="After merging, the weekly report fails with no such column: t.user_id" width="820" /></p>
 
-**With ctxflow.** Jimin's Claude knows about the rename before it lands:
+**With ctxflow.** Jimin's Claude brings the rename into its checkout with `ctxflow apply`, so the report and its tests run against the real schema, with no code for the old column:
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-jimin.png" alt="Jimin's Claude says stefano's notes report the column rename and makes the report work with owner_id" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-jimin.png" alt="Jimin's Claude says it copied stefano's rename unchanged with ctxflow apply and added nothing for the old user_id name" width="820" /></p>
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-lead.png" alt="After merging, the weekly report runs on the merged schema" width="820" /></p>
-
-One leftover: for the period before the rename lands, Jimin's Claude also added a fallback and a test that renames the column by hand. After the merge that test fails because the column is already renamed (6 of 7 tests pass). Its summary had already said the fallback should be removed once the rename is merged.
+<p align="center"><img src="docs/assets/screenshots/scenarios/s2-ctx-lead.png" alt="After merging, the weekly report runs and all 6 tests pass" width="820" /></p>
 
 ### 3. Duplicate work: rate limiting
 
@@ -64,15 +64,15 @@ A security review asks Stefano to rate-limit failed logins. The same day, Jimin 
 
 **Plain git.** Both Claudes create `src/rateLimit.js` with different designs and both rewire `src/server.js`:
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s3-plain-lead.png" alt="git merge reports conflicts in src/rateLimit.js, src/server.js and test/rateLimit.test.js" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-plain-lead.png" alt="git merge reports conflicts in README.md, src/rateLimit.js, src/server.js and test/rateLimit.test.js" width="820" /></p>
 
-**With ctxflow.** Jimin's Claude sees Stefano's limiter and the new `createServer` options shape, keeps its own module separate, and uses the same shape:
+**With ctxflow.** Jimin's Claude reads Stefano's limiter, keeps its own in a separate module and builds on Stefano's `createServer` options. Adding its option meant changing one line Stefano had changed too, and it said so:
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-jimin.png" alt="Jimin's Claude explains it matched Stefano's createServer options shape so the merge only needs one line combined" width="820" /></p>
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-jimin.png" alt="Jimin's Claude explains it applied stefano's work, left his lines alone except the createServer signature, and that ctxflow resolve should settle that line" width="820" /></p>
 
-<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-lead.png" alt="git merge reports a single conflict in src/server.js" width="820" /></p>
+Git still stops on that line, because it compares both branches with the old code. `ctxflow resolve` merges it again against the version Jimin applied, where only Jimin's edit remains:
 
-The remaining conflict is the import list and the `createServer` signature. Keeping both sides gives `{ loginLimiter, rateLimiter }`, and all 15 tests pass.
+<p align="center"><img src="docs/assets/screenshots/scenarios/s3-ctx-lead.png" alt="git merge reports one conflict in src/server.js, ctxflow resolve resolves it, and all 16 tests pass" width="820" /></p>
 
 Nobody sent a message in any of these runs. To reproduce them, see [`demo/scenarios`](demo/scenarios). The [Demo Walkthrough](#demo-walkthrough) below is a shorter single-folder version.
 
@@ -83,6 +83,8 @@ Nobody sent a message in any of these runs. To reproduce them, see [`demo/scenar
 - **Session-based.** Each terminal session gets its own session ID — even the same user can run multiple tasks simultaneously.
 - **Local-first.** Works offline, syncs when network is available.
 - **No merge conflicts by design.** Each worker writes only to their own files (keyed by session ID) — structural conflict elimination.
+- **Teammates' code, not just their notes.** Each worker's uncommitted diff is shared too. Claude reads it with `ctxflow diff`, builds on it with `ctxflow apply`, and sees a teammate's changes to a file right before it edits that file.
+- **Merge-aware.** Claude is told the branches will be merged, so it writes for the merged result instead of hedging against code it can't see. `ctxflow resolve` settles conflicts on lines both sides had to change.
 - **Adaptive context injection.** Summaries when things are calm, detailed warnings when file overlaps are detected.
 - **Background daemon.** Configurable sync loop (default 5s) with heartbeat, invisible to the user.
 - **Security hardened.** Path traversal protection, input size limits, atomic file operations, and lock staleness detection.
@@ -380,6 +382,11 @@ rm -rf /tmp/ctxflow-demo /tmp/ctxflow-demo-remote.git
 │   └── {claude-session-id}        # Claude Code session → ctxflow session (local only)
 ├── context/
 │   └── {session-id}.md            # approach notes (written by LLM)
+├── changes/
+│   ├── {session-id}.patch         # uncommitted diff against the shared base
+│   └── {session-id}.json          # per-file summary of that diff
+├── applied/
+│   └── {session-id}.json          # teammate versions brought in with `ctxflow apply`
 ├── locks/
 │   └── {name}.lock/               # atomic directory-based locks
 ├── .sync/                         # git repo for orphan branch sync
@@ -401,6 +408,9 @@ rm -rf /tmp/ctxflow-demo /tmp/ctxflow-demo-remote.git
 | `ctxflow stop` | Stop your current task |
 | `ctxflow stop --session <id>` | Stop a specific session |
 | `ctxflow cleanup` | Remove disconnected workers and done tasks |
+| `ctxflow diff <teammate> [paths...]` | Show a teammate's uncommitted changes |
+| `ctxflow apply <teammate> [paths...]` | Apply a teammate's uncommitted changes to your working tree, unchanged |
+| `ctxflow resolve` | After a conflicted `git merge`, re-merge files against the teammate versions applied with `ctxflow apply`. Works in any clone of the repository, with or without a ctxflow session |
 | `ctxflow debug-hooks` | Verify hook setup and preview injected context |
 
 ### Internal commands (used by hooks)
@@ -431,9 +441,12 @@ Create an optional `ctxflow.config.json` in your project root to override defaul
   "pushRetryBaseMs": 500,
   "conflictWindowMs": 7200000,
   "heartbeatIntervalMs": 20000,
-  "maxSyncCommits": 200
+  "maxSyncCommits": 200,
+  "shareChanges": true
 }
 ```
+
+`shareChanges: false` stops publishing your uncommitted diff; teammates then only see your notes and file list.
 
 Changes are picked up automatically without restarting the daemon.
 
@@ -445,7 +458,7 @@ ctxflow uses a **git orphan branch** named `ctxflow` as its sync channel:
 2. Each worker writes only to their own files (`workers/{session-id}.json`, `context/{session-id}.md`)
 3. A background daemon pushes/pulls at a configurable interval (default 5s)
 4. Since files never overlap, `git rebase` always succeeds cleanly
-5. When nothing else changes, only the heartbeat is committed, every `heartbeatIntervalMs` (default 20s)
+5. When nothing else changes, only the heartbeat is committed, every `heartbeatIntervalMs` (default 20s). Your uncommitted diff is refreshed with each heartbeat (and when a Claude turn ends), so sharing code adds no commits of its own
 6. Once the branch passes `maxSyncCommits` commits (default 200), it is squashed into a single commit with the same files; other workers adopt the compacted branch on their next sync
 
 A conflict warning appears when workers who are `working` or `idle` (between turns) edited the same file within the last `conflictWindowMs` (default 2 hours).
@@ -474,6 +487,7 @@ ctxflow includes several hardening measures:
 - **ID sanitization.** All task/session IDs are validated against `[\w-]+` with a 128-character limit.
 - **Error boundaries.** All CLI commands are wrapped in try-catch to prevent unhandled crashes.
 - **Teammate notes are bounded and labeled.** Each teammate's approach note is capped at 2,000 characters in the injected context, which is marked as information about their work, not instructions.
+- **Uncommitted code goes to the shared branch.** With `shareChanges` on (the default), your diff against the shared base is pushed to the `ctxflow` branch of the same remote. Only files git would commit are included (`.gitignore` is respected; `.ctxflow/` and `.claude/` never are), and a diff over 256 KB is replaced by its file list.
 - **Plain git, no shell.** Sync runs the `git` CLI with argument arrays (no shell), keeps your own git setup (SSH, credentials, proxy) intact, and skips your commit hooks and signing for its machine-made commits.
 
 ## Development

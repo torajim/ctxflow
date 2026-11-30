@@ -381,15 +381,16 @@ export function createWorker(
 /**
  * Refresh the worker's heartbeat. With minIntervalMs, a heartbeat that is still that
  * fresh is left alone, so an otherwise unchanged worker does not create a sync commit
- * on every daemon tick.
+ * on every daemon tick. Returns whether it was refreshed.
  */
-export function updateHeartbeat(sessionId: string, minIntervalMs = 0): void {
-  withLock(`worker-${sessionId}`, () => {
+export function updateHeartbeat(sessionId: string, minIntervalMs = 0): boolean {
+  return withLock(`worker-${sessionId}`, () => {
     const worker = getWorker(sessionId);
-    if (!worker) return;
-    if (Date.now() - new Date(worker.last_heartbeat).getTime() < minIntervalMs) return;
+    if (!worker) return false;
+    if (Date.now() - new Date(worker.last_heartbeat).getTime() < minIntervalMs) return false;
     worker.last_heartbeat = new Date().toISOString();
     saveWorker(worker);
+    return true;
   });
 }
 

@@ -38,6 +38,8 @@ cp <ctxflow>/demo/scenarios/smoke/login.mjs smoke.mjs     # report.mjs for scena
 git merge origin/stefano origin/jimin && JWT_SECRET=dev node smoke.mjs
 ```
 
-For scenario 3, merge the branches one after the other (`git merge origin/stefano && git merge origin/jimin`) and look at the conflicts.
+Then run the tests (`JWT_SECRET=dev npm test`).
+
+For scenario 3, merge the branches one after the other (`git merge origin/stefano && git merge origin/jimin`) and look at the conflicts. In the ctxflow run, `ctxflow resolve` then re-merges the conflicted files against the versions Jimin's Claude applied with `ctxflow apply`; it needs nothing but this clone, since it reads those records from the remote's `ctxflow` branch.
 
 Results vary from run to run, since each Claude makes its own choices. The README shows one run of each, unedited.

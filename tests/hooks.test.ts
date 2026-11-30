@@ -3,151 +3,62 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setProjectRoot } from "../src/core/paths.js";
-import { installHooks, ensureGitignore } from "../src/hooks.js";
+import { removeLocalHooks, ensureGitignore } from "../src/hooks.js";
 
 let tmpDir: string;
-const savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ctxflow-hooks-test-"));
   setProjectRoot(tmpDir);
-  // Keep the developer's own Claude Code settings (e.g. an installed ctxflow plugin) out of the test.
-  process.env.CLAUDE_CONFIG_DIR = path.join(tmpDir, "claude-config");
 });
 
 afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
-  if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-  else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
 });
 
-describe("installHooks", () => {
-  it("creates settings.local.json with hooks", () => {
-    installHooks();
+describe("removeLocalHooks", () => {
+  const local = () => path.join(tmpDir, ".claude", "settings.local.json");
+  const write = (v: unknown) => {
+    fs.mkdirSync(path.dirname(local()), { recursive: true });
+    fs.writeFileSync(local(), JSON.stringify(v));
+  };
+  const hook = (command: string) => ({ type: "command", command, timeout: 10 });
 
-    const settingsFile = path.join(tmpDir, ".claude", "settings.local.json");
-    expect(fs.existsSync(settingsFile)).toBe(true);
+  it("removes hooks a pre-plugin install wrote, keeping everything else", () => {
+    write({
+      permissions: { allow: ["Bash(ls)"] },
+      hooks: {
+        SessionStart: [{ matcher: "", hooks: [hook("ctxflow on-session-start")] }],
+        PreToolUse: [
+          { matcher: "", hooks: [hook("ctxflow context --format hook")] },
+          { matcher: "Bash", hooks: [hook("my-linter")] },
+        ],
+        PostToolUse: [{ matcher: "Edit|Write|NotebookEdit", hooks: [hook("ctxflow on-edit"), hook("prettier")] }],
+        Stop: [{ matcher: "", hooks: [hook("ctxflow on-session-end")] }],
+      },
+    });
 
-    const config = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-    expect(config.hooks).toBeDefined();
-    expect(config.hooks.PreToolUse).toHaveLength(1);
-    expect(config.hooks.PostToolUse).toHaveLength(1);
-    expect(config.hooks.Stop).toHaveLength(1);
+    expect(removeLocalHooks()).toBe(true);
+
+    expect(JSON.parse(fs.readFileSync(local(), "utf-8"))).toEqual({
+      permissions: { allow: ["Bash(ls)"] },
+      hooks: {
+        PreToolUse: [{ matcher: "Bash", hooks: [hook("my-linter")] }],
+        PostToolUse: [{ matcher: "Edit|Write|NotebookEdit", hooks: [hook("prettier")] }],
+      },
+    });
   });
 
-  it("PreToolUse hook calls ctxflow context", () => {
-    installHooks();
-
-    const settingsFile = path.join(tmpDir, ".claude", "settings.local.json");
-    const config = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-
-    const preHook = config.hooks.PreToolUse[0];
-    expect(preHook.matcher).toBe("");
-    expect(preHook.hooks[0].command).toBe("ctxflow context --format hook");
-    expect(preHook.hooks[0].timeout).toBe(10);
+  it("leaves a settings file without ctxflow hooks untouched", () => {
+    write({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook("my-linter")] }] } });
+    const before = fs.readFileSync(local(), "utf-8");
+    expect(removeLocalHooks()).toBe(false);
+    expect(fs.readFileSync(local(), "utf-8")).toBe(before);
   });
 
-  it("UserPromptSubmit hook injects context before Claude answers", () => {
-    installHooks();
-
-    const settingsFile = path.join(tmpDir, ".claude", "settings.local.json");
-    const config = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-
-    expect(config.hooks.UserPromptSubmit).toHaveLength(1);
-    expect(config.hooks.UserPromptSubmit[0].hooks[0].command).toBe("ctxflow context --format hook");
-  });
-
-  it("SessionStart hook binds the Claude session", () => {
-    installHooks();
-
-    const settingsFile = path.join(tmpDir, ".claude", "settings.local.json");
-    const config = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-
-    expect(config.hooks.SessionStart).toHaveLength(1);
-    expect(config.hooks.SessionStart[0].hooks[0].command).toBe("ctxflow on-session-start");
-  });
-
-  it("migrates millisecond timeouts written by older versions", () => {
-    const settingsDir = path.join(tmpDir, ".claude");
-    fs.mkdirSync(settingsDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(settingsDir, "settings.local.json"),
-      JSON.stringify({
-        hooks: {
-          PreToolUse: [
-            { matcher: "", hooks: [{ type: "command", command: "ctxflow context --format hook", timeout: 5000 }] },
-          ],
-        },
-      }),
-    );
-
-    installHooks();
-
-    const config = JSON.parse(fs.readFileSync(path.join(settingsDir, "settings.local.json"), "utf-8"));
-    expect(config.hooks.PreToolUse).toHaveLength(1);
-    expect(config.hooks.PreToolUse[0].hooks[0].timeout).toBe(10);
-  });
-
-  it("PostToolUse hook matches Edit|Write|NotebookEdit", () => {
-    installHooks();
-
-    const settingsFile = path.join(tmpDir, ".claude", "settings.local.json");
-    const config = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-
-    const postHook = config.hooks.PostToolUse[0];
-    expect(postHook.matcher).toBe("Edit|Write|NotebookEdit");
-    expect(postHook.hooks[0].command).toBe("ctxflow on-edit");
-  });
-
-  it("does not duplicate hooks on repeated installs", () => {
-    installHooks();
-    installHooks();
-    installHooks();
-
-    const settingsFile = path.join(tmpDir, ".claude", "settings.local.json");
-    const config = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-
-    expect(config.hooks.PreToolUse).toHaveLength(1);
-    expect(config.hooks.PostToolUse).toHaveLength(1);
-    expect(config.hooks.Stop).toHaveLength(1);
-  });
-
-  it("preserves existing settings", () => {
-    const settingsDir = path.join(tmpDir, ".claude");
-    fs.mkdirSync(settingsDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(settingsDir, "settings.local.json"),
-      JSON.stringify({ customSetting: true, hooks: {} }, null, 2),
-    );
-
-    installHooks();
-
-    const settingsFile = path.join(settingsDir, "settings.local.json");
-    const config = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-    expect(config.customSetting).toBe(true);
-    expect(config.hooks.PreToolUse).toHaveLength(1);
-  });
-
-  it("preserves existing non-ctxflow hooks", () => {
-    const settingsDir = path.join(tmpDir, ".claude");
-    fs.mkdirSync(settingsDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(settingsDir, "settings.local.json"),
-      JSON.stringify({
-        hooks: {
-          PreToolUse: [
-            { matcher: "Bash", hooks: [{ type: "command", command: "echo existing", timeout: 3000 }] },
-          ],
-        },
-      }, null, 2),
-    );
-
-    installHooks();
-
-    const config = JSON.parse(fs.readFileSync(path.join(settingsDir, "settings.local.json"), "utf-8"));
-    expect(config.hooks.PreToolUse).toHaveLength(2);
-    expect(config.hooks.PreToolUse[0].matcher).toBe("Bash");
-    expect(config.hooks.PreToolUse[1].hooks[0].command).toBe("ctxflow context --format hook");
+  it("does nothing when there is no settings file", () => {
+    expect(removeLocalHooks()).toBe(false);
+    expect(fs.existsSync(local())).toBe(false);
   });
 });
 

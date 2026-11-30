@@ -88,7 +88,7 @@ export function integrationGuidance(): string {
   return [
     "[ctxflow] Your teammates' branches will be merged with yours. Their uncommitted code listed above is real code, not a plan:",
     "- Write for the merged result. Do not add fallbacks, compatibility code or tests for the code as it was before their change.",
-    "- Read it with `ctxflow diff <name> [file...]`. If your work builds on it or your tests need it, run `ctxflow apply <name> [file...]` to bring it into your checkout and keep it unchanged: git merges identical changes cleanly.",
+    "- Read it with `ctxflow diff <name> [file...]`. If your work builds on it or your tests need it, run `ctxflow apply <name> [file...]` to bring it into your checkout and keep it unchanged: git merges identical changes cleanly. Run each ctxflow command as its own Bash call (no `cd`, `&&` or `;`), so the repository's `Bash(ctxflow:*)` permission covers it.",
     "- Do not rewrite lines a teammate changed, and keep at least one unchanged line between your edits and theirs; otherwise the merge conflicts even when you agree. If you must change one of their lines, apply their version first and edit on top of it: `ctxflow resolve` can then settle that conflict at merge time. Say so in your notes.",
   ].join("\n");
 }

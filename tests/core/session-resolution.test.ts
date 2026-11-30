@@ -1,6 +1,6 @@
 /**
- * Two terminals in the same project directory: each Claude Code session must keep
- * its own ctxflow identity even though .ctxflow/current-session is shared.
+ * Several Claude Code sessions in the same clone: each must keep its own ctxflow
+ * identity even though .ctxflow/current-session is shared.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
@@ -35,7 +35,6 @@ beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ctxflow-resolve-"));
   setProjectRoot(tmpDir);
   ensureDirs();
-  delete process.env.CTXFLOW_SESSION;
   delete process.env.CLAUDE_CODE_SESSION_ID;
 });
 
@@ -45,51 +44,45 @@ afterEach(() => {
 });
 
 describe("getCurrentSessionId", () => {
-  it("keeps each Claude session bound to the ctxflow session it started with", () => {
+  it("keeps each Claude session bound to the ctxflow session it joined", () => {
     const stefano = startSession("stefano");
-    expect(getCurrentSessionId("claude-1")).toBe(stefano); // SessionStart in terminal 1
-
+    bindClaudeSession("claude-1", stefano); // `ctxflow start` from Claude 1's Bash tool
     const jimin = startSession("jimin"); // current-session now points at jimin
-    expect(getCurrentSessionId("claude-2")).toBe(jimin); // SessionStart in terminal 2
+    bindClaudeSession("claude-2", jimin);
 
     expect(getCurrentSessionId("claude-1")).toBe(stefano);
     expect(getCurrentSessionId("claude-2")).toBe(jimin);
   });
 
-  it("does not let a second Claude session claim an already-claimed session", () => {
+  it("gives a Claude session that hasn't joined no session, even if one was started in the clone", () => {
     const stefano = startSession("stefano");
-    expect(getCurrentSessionId("claude-1")).toBe(stefano);
+    bindClaudeSession("claude-1", stefano);
+    startSession("jimin"); // unbound, current-session points at it
     expect(getCurrentSessionId("claude-2")).toBeNull();
+    expect(fs.existsSync(path.join(tmpDir, ".ctxflow", "bindings", "claude-2"))).toBe(false);
   });
 
   it("drops a binding whose session was stopped", () => {
     const stefano = startSession("stefano");
-    expect(getCurrentSessionId("claude-1")).toBe(stefano);
+    bindClaudeSession("claude-1", stefano);
     removeSession(stefano);
     expect(getCurrentSessionId("claude-1")).toBeNull();
     expect(fs.readdirSync(path.join(tmpDir, ".ctxflow", "bindings"))).toHaveLength(0);
   });
 
-  it("CTXFLOW_SESSION overrides everything", () => {
-    startSession("stefano");
-    process.env.CTXFLOW_SESSION = "explicit";
-    expect(getCurrentSessionId("claude-1")).toBe("explicit");
-  });
-
-  it("CLI inside Claude's Bash tool uses that Claude session's binding without claiming", () => {
+  it("CLI inside Claude's Bash tool uses that Claude session's binding", () => {
     const stefano = startSession("stefano");
     bindClaudeSession("claude-1", stefano);
-    const jimin = startSession("jimin");
+    startSession("jimin");
 
     process.env.CLAUDE_CODE_SESSION_ID = "claude-1";
     expect(getCurrentSessionId()).toBe(stefano);
 
     process.env.CLAUDE_CODE_SESSION_ID = "claude-unbound";
-    expect(getCurrentSessionId()).toBe(jimin);
-    expect(fs.existsSync(path.join(tmpDir, ".ctxflow", "bindings", "claude-unbound"))).toBe(false);
+    expect(getCurrentSessionId()).toBeNull();
   });
 
-  it("falls back to current-session outside Claude Code", () => {
+  it("falls back to the latest session outside Claude Code", () => {
     startSession("stefano");
     const jimin = startSession("jimin");
     expect(getCurrentSessionId()).toBe(jimin);

@@ -29,7 +29,6 @@ await build({
     ].join("\n"),
   },
   define: {
-    "process.env.CTXFLOW_BUNDLE": JSON.stringify("plugin"),
     "process.env.CTXFLOW_VERSION": JSON.stringify(pkg.version),
   },
   logLevel: "warning",

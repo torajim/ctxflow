@@ -4,8 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setProjectRoot } from "../src/core/paths.js";
-import { installHooks } from "../src/hooks.js";
-import { findTeamRoot, initTeam, pluginProvidesHooks } from "../src/team.js";
+import { findTeamRoot, initTeam } from "../src/team.js";
 
 let tmpDir: string;
 let configDir: string;
@@ -80,36 +79,6 @@ describe("findTeamRoot", () => {
     const repo = path.join(tmpDir, "repo");
     fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
     expect(findTeamRoot(repo)).toBeNull();
-  });
-});
-
-describe("plugin and local hooks", () => {
-  const local = () => path.join(tmpDir, ".claude", "settings.local.json");
-
-  it("detects the plugin enabled for the project or the user", () => {
-    expect(pluginProvidesHooks(tmpDir)).toBe(false);
-    writeJson(path.join(configDir, "settings.json"), { enabledPlugins: { "ctxflow@ctxflow": true } });
-    expect(pluginProvidesHooks(tmpDir)).toBe(true);
-    // A project can turn it off again
-    writeJson(path.join(tmpDir, ".claude", "settings.local.json"), { enabledPlugins: { "ctxflow@ctxflow": false } });
-    expect(pluginProvidesHooks(tmpDir)).toBe(false);
-  });
-
-  it("does not write local hooks when the plugin provides them, and removes old ones", () => {
-    installHooks(); // as before the plugin was installed
-    const before = readJson(local());
-    before.hooks.PreToolUse.push({ matcher: "Bash", hooks: [{ type: "command", command: "my-linter", timeout: 5 }] });
-    before.permissions = { allow: ["Bash(ls)"] };
-    writeJson(local(), before);
-
-    initTeam(tmpDir);
-    installHooks();
-
-    const after = readJson(local());
-    expect(after.permissions).toEqual({ allow: ["Bash(ls)"] });
-    expect(after.hooks).toEqual({
-      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-linter", timeout: 5 }] }],
-    });
   });
 });
 

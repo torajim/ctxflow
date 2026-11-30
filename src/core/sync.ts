@@ -52,21 +52,6 @@ export async function isGitRepo(): Promise<boolean> {
   return mainGit().succeeds(["rev-parse", "--git-dir"]);
 }
 
-export async function initGitWithRemote(remoteUrl: string): Promise<void> {
-  const git = mainGit();
-  if (!(await isGitRepo())) {
-    await git.raw(["init"]);
-  }
-  if (remoteUrl.startsWith("-")) {
-    throw new Error(`Invalid remote URL: ${remoteUrl}`);
-  }
-  if ((await git.remoteNames()).includes("origin")) {
-    await git.raw(["remote", "set-url", "origin", remoteUrl]);
-  } else {
-    await git.raw(["remote", "add", "origin", remoteUrl]);
-  }
-}
-
 export async function hasGitRemote(): Promise<boolean> {
   try {
     return (await mainGit().remoteNames()).length > 0;

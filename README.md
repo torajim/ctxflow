@@ -19,13 +19,20 @@ When multiple developers vibe-code on the same project with LLM assistants, each
 
 **ctxflow** solves this by synchronizing context across all workers in real time through a git orphan branch. Every LLM assistant automatically sees what others are working on, what decisions they've made, and where potential conflicts lie.
 
-## Install
+## Setup
 
-```bash
-claude plugin install ctxflow --marketplace torajim/ctxflow
-```
+You need Claude Code 2.1.292+, Node.js 22.12+ and git. Then, in this order:
 
-Then, once per repository, run `/ctxflow:init` in Claude Code and commit the files it writes. From then on, every teammate's Claude joins ctxflow by itself on their first request. Requires Claude Code 2.1.292+, Node.js 22.12+ and a git remote. See [Getting started](docs/getting-started.md) for details.
+1. **Remove an old ctxflow CLI**, if you installed one before ctxflow became a plugin (with `npm install -g` or `npm link`): run `npm uninstall -g ctxflow`, and check that `type -a ctxflow` prints nothing.
+2. **Install the plugin** (once per machine), then restart any running Claude Code:
+   ```bash
+   claude plugin install ctxflow --marketplace torajim/ctxflow
+   ```
+3. **Use a git repository with a remote.** ctxflow syncs through the repository's remote, so the folder must be a git repo. Either clone the team repo, or for a new project create an empty repo on GitHub/GitLab and run `git init` and `git remote add origin <url>` in the folder. Set your name with `git config user.name "<your name>"`: teammates see you by it.
+4. **Run `/ctxflow:init`** in Claude Code, started in the repository's folder (once per repository).
+5. **Commit and push** the files it writes: `git add .claude/settings.json ctxflow.config.json .gitignore && git commit -m "Use ctxflow" && git push`
+
+Each teammate then does steps 1 to 3 (clone the repo in step 3), runs `claude` in their clone and trusts the folder. Their Claude joins ctxflow by itself on their first request. Details and troubleshooting are in [Getting started](docs/getting-started.md).
 
 ## See it in action
 

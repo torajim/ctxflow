@@ -53,6 +53,7 @@ import {
   setProjectRoot,
 } from "./core/paths.js";
 import { removeLocalHooks, ensureGitignore } from "./hooks.js";
+import { preparePluginEnv, staleCliMessage, staleCliContext } from "./plugin-env.js";
 import {
   findTeamRoot,
   initTeam,
@@ -528,6 +529,19 @@ program
   .command("on-session-start")
   .description("SessionStart hook: give a joined Claude session its context, or ask it to join")
   .action(async () => {
+    // Put the plugin's own ctxflow first on the Bash tool's PATH, in every repository, so
+    // an older global install can't answer for it.
+    let systemMessage = "";
+    const notes: string[] = [];
+    try {
+      const pluginEnv = preparePluginEnv();
+      if (pluginEnv && pluginEnv.shadowing.length > 0) {
+        systemMessage = staleCliMessage(pluginEnv.shadowing);
+        if (!pluginEnv.exposed) notes.push(staleCliContext(process.env.CLAUDE_PLUGIN_ROOT!));
+      }
+    } catch {
+      // Never block the session over this
+    }
     try {
       const hookInput = await readHookInput();
       const hasProject = useExistingProjectRoot();
@@ -535,16 +549,18 @@ program
         // Resolving records the binding for this Claude session
         const sessionId = getCurrentSessionId(hookInput.session_id);
         if (sessionId && getWorker(sessionId)) {
-          writeSessionStartContext(generateSessionStartContext(sessionId));
+          notes.unshift(generateSessionStartContext(sessionId));
           return;
         }
       }
       // Not joined yet. In a repository the team opted in, ask Claude to join for the user.
       if (!findTeamRoot(process.env.CLAUDE_PROJECT_DIR || process.cwd())) return;
       const team = hasProject ? generateContext(null, "hook") : "";
-      writeSessionStartContext(team ? `${joinNudge()}\n\n${team}` : joinNudge());
+      notes.unshift(team ? `${joinNudge()}\n\n${team}` : joinNudge());
     } catch {
       // Silently exit — cwd may not exist or no session active
+    } finally {
+      writeSessionStartOutput(notes.filter(Boolean).join("\n\n"), systemMessage);
     }
   });
 
@@ -579,7 +595,19 @@ program
         console.error(chalk.red(`Invalid --marketplace: ${opts.marketplace} (expected owner/repo)`));
         process.exit(1);
       }
-      const root = (await gitToplevel()) ?? process.cwd();
+      const root = await gitToplevel();
+      if (!root) {
+        console.error(chalk.red(`Not a git repository: ${process.cwd()}`));
+        console.error(
+          [
+            "ctxflow shares context through the repository's git remote, so set ctxflow up inside a git repository:",
+            "  - an existing team repository: run this in your clone of it, or",
+            "  - a new one: git init, then add the team's remote (git remote add origin <url>).",
+            "Then run ctxflow init again.",
+          ].join("\n"),
+        );
+        process.exit(1);
+      }
       setProjectRoot(root);
       const result = initTeam(root, opts.marketplace);
       ensureGitignore();
@@ -591,6 +619,13 @@ program
       console.log(chalk.cyan("Commit and push these files:"));
       console.log(chalk.dim(`  git add .claude/settings.json ${TEAM_MARKER_NAME} .gitignore && git commit -m "Use ctxflow" && git push\n`));
       console.log(chalk.dim("Teammates clone, run `claude`, trust the folder and accept the plugin install. Claude joins ctxflow for them.\n"));
+      // init itself only writes files, but joining needs both of these; say so now.
+      if (!(await hasGitRemote())) {
+        console.log(chalk.yellow("This repository has no git remote yet. Add the one your team pushes to (git remote add origin <url>) before anyone joins: ctxflow syncs through it.\n"));
+      }
+      if (!getMe()) {
+        console.log(chalk.yellow('git user.name is not set here. Set it (git config user.name "<your name>"): teammates see you by that name.\n'));
+      }
     } catch (err) {
       console.error(chalk.red(`Error: ${err instanceof Error ? err.message : String(err)}`));
       process.exit(1);
@@ -805,12 +840,13 @@ function formatTimeAgo(date: Date): string {
   return `${hours}h ago`;
 }
 
-function writeSessionStartContext(context: string): void {
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context },
-    }),
-  );
+/** SessionStart hook output: context for Claude and a message for the user, if any. */
+function writeSessionStartOutput(context: string, systemMessage = ""): void {
+  if (!context && !systemMessage) return;
+  const out: Record<string, unknown> = {};
+  if (systemMessage) out.systemMessage = systemMessage;
+  if (context) out.hookSpecificOutput = { hookEventName: "SessionStart", additionalContext: context };
+  process.stdout.write(JSON.stringify(out));
 }
 
 async function gitToplevel(): Promise<string | null> {

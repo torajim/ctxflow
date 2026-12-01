@@ -16,10 +16,10 @@
 | `ctxflow diff <팀원> [경로...]` | 팀원의 커밋 전 변경 보기 |
 | `ctxflow apply <팀원> [경로...]` | 팀원의 커밋 전 변경을 내 작업 트리에 그대로 적용 |
 | `ctxflow resolve` | 충돌 난 `git merge` 뒤에, `ctxflow apply`로 가져온 팀원 버전을 기준으로 파일을 다시 머지. ctxflow 세션 없이도 저장소의 어느 클론에서나 동작 |
-| `ctxflow init [--marketplace <owner/repo>]` | 저장소를 팀용으로 설정: `.claude/settings.json`, `ctxflow.config.json`, `.gitignore` 항목 작성 |
+| `ctxflow init [--marketplace <owner/repo>]` | 저장소를 팀용으로 설정: `.claude/settings.json`, `ctxflow.config.json`, `.gitignore` 항목 작성. git 저장소 안에서만 동작하며, remote가 없거나 `user.name`이 없으면 경고 |
 | `ctxflow debug-hooks` | hook 설정 확인 및 주입될 컨텍스트 미리보기 |
 
-Claude가 Bash 도구로 이 명령들을 실행합니다. 플러그인이 그 도구의 `PATH`에 `ctxflow`를 올려 둡니다. 직접 실행하려면 Claude Code에서 `!` 뒤에 입력하거나 `/ctxflow:*` 슬래시 명령을 쓰세요.
+Claude가 Bash 도구로 이 명령들을 실행합니다. 세션이 시작될 때 플러그인이 그 도구의 `PATH` 맨 앞에 `ctxflow`를 올려 두므로, 예전에 전역 설치한 ctxflow보다 먼저 실행됩니다. 직접 실행하려면 Claude Code에서 `!` 뒤에 입력하거나 `/ctxflow:*` 슬래시 명령을 쓰세요.
 
 ## 내부 명령어 (훅에서 사용)
 

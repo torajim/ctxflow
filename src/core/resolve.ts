@@ -17,6 +17,12 @@ import { splitPatch } from "./changes.js";
  *
  * So `ctxflow apply` records exactly what it applied, on the shared ctxflow branch, and
  * `ctxflow resolve` re-merges conflicted files against those recorded versions.
+ *
+ * A record only describes the branch of the worker who applied it. With three or more
+ * workers, using someone else's record would be wrong: if Jimin applied Stefano's code but
+ * Minsu never did, Stefano's version is no base for Minsu's branch, and a "clean" merge
+ * against it would quietly drop Stefano's lines. So each record names the applier's
+ * branch, and only records from a branch on one side of the merge are used.
  */
 
 export interface AppliedEntry {
@@ -30,6 +36,8 @@ export interface AppliedEntry {
   /** The patch section that was applied, to rebuild `post` where that blob is missing. */
   section: string;
   applied_at: string;
+  /** Branch the applier was on. Records without one (detached HEAD, older ctxflow) are not used. */
+  branch?: string | null;
 }
 
 export interface AppliedRecord {
@@ -95,11 +103,12 @@ export function recordApplied(
   const sections = splitPatch(patch);
   const record = readApplied(sessionId);
   const now = new Date().toISOString();
+  const branch = tryGit(["symbolic-ref", "-q", "--short", "HEAD"])?.trim() || null;
   for (const file of files) {
     const section = sections.get(file);
     if (!section) continue;
     record.entries = record.entries.filter((e) => !(e.file === file && e.from_session === from.session_id));
-    record.entries.push({ file, from: from.name, from_session: from.session_id, ...sectionBlobs(section), section, applied_at: now });
+    record.entries.push({ file, from: from.name, from_session: from.session_id, ...sectionBlobs(section), section, applied_at: now, branch });
   }
   safeWriteFile(appliedFile(sessionId), appliedDir(), JSON.stringify(record, null, 2));
 }
@@ -162,6 +171,60 @@ function recordedVersion(entry: AppliedEntry): string | null {
   }
 }
 
+/** Branch name without a remote prefix (`origin/b` and `remotes/origin/b` both give `b`). */
+function shortBranch(name: string, remotes: string[]): string {
+  let n = name.replace(/^refs\//, "").replace(/^heads\//, "").replace(/^remotes\//, "");
+  for (const r of remotes) {
+    if (n.startsWith(`${r}/`)) {
+      n = n.slice(r.length + 1);
+      break;
+    }
+  }
+  return n;
+}
+
+/**
+ * Names of the branches on the two sides of the conflicted merge (or rebase): the branch
+ * checked out, the refs pointing at the incoming commit, and the branch named in the merge
+ * message (for `git pull <url> <branch>`, which leaves no ref). Remote prefixes are
+ * dropped, so `origin/b` matches a record made on a local branch `b`.
+ */
+export function mergeSides(): Set<string> {
+  const remotes = (tryGit(["remote"]) ?? "").split("\n").map((r) => r.trim()).filter(Boolean);
+  const names = new Set<string>();
+  const add = (n: string | null | undefined): void => {
+    const s = n?.trim();
+    if (s && s !== "HEAD") names.add(shortBranch(s, remotes));
+  };
+  const gitPath = (p: string): string =>
+    path.resolve(getProjectRoot(), (tryGit(["rev-parse", "--git-path", p]) ?? "").trim());
+  const readFile = (p: string): string | null => {
+    try {
+      return fs.readFileSync(gitPath(p), "utf-8");
+    } catch {
+      return null;
+    }
+  };
+
+  add(tryGit(["symbolic-ref", "-q", "--short", "HEAD"]));
+
+  // Rebase: HEAD is detached on the upstream; the branch being replayed is named here.
+  for (const dir of ["rebase-merge", "rebase-apply"]) add(readFile(`${dir}/head-name`));
+
+  for (const head of ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD"]) {
+    const oid = tryGit(["rev-parse", "-q", "--verify", head])?.trim();
+    if (!oid) continue;
+    const refs = tryGit(["for-each-ref", "--points-at", oid, "--format=%(refname)", "refs/heads", "refs/remotes"]) ?? "";
+    for (const ref of refs.split("\n")) add(ref);
+  }
+
+  const msg = readFile("MERGE_MSG") ?? "";
+  for (const m of msg.matchAll(/^Merge (?:remote-tracking )?branch(?:es)? (.+?)(?: of .*)?(?: into .*)?$/gm)) {
+    for (const q of m[1].matchAll(/'([^']+)'/g)) add(q[1]);
+  }
+  return names;
+}
+
 export interface ResolveResult {
   resolved: { file: string; from: string }[];
   unresolved: string[];
@@ -192,7 +255,9 @@ export function resolveConflicts(): ResolveResult {
   const result: ResolveResult = { resolved: [], unresolved: [] };
   if (conflicted.length === 0) return result;
 
-  const entries = loadAllApplied();
+  // Only what was applied on one of the two branches being merged.
+  const sides = mergeSides();
+  const entries = loadAllApplied().filter((e) => typeof e.branch === "string" && sides.has(e.branch));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ctxflow-resolve-"));
   try {
     for (const file of conflicted) {

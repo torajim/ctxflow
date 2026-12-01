@@ -56,7 +56,7 @@ ctxflow keeps code conflicts small in three steps:
 
 ### With three or more workers
 
-Nothing in the design is limited to two people. Every worker publishes their own diff, every `apply` adds a record, and `resolve` looks at the records of all workers. What changes with more people is which records apply to a given merge. This is the behavior today, checked with three workers (Stefano, Jimin, Minsu) on the same line of one file:
+Nothing in the design is limited to two people. Every worker publishes their own diff, every `apply` adds a record, and `resolve` looks at the records of every worker whose branch is part of the merge. This is the behavior, checked with three workers (Stefano, Jimin, Minsu) on the same line of one file:
 
 | Situation | What happens |
 |---|---|
@@ -65,9 +65,9 @@ Nothing in the design is limited to two people. Every worker publishes their own
 | **Fan-out:** Jimin and Minsu both apply Stefano's code, then each change the same line differently | `resolve` leaves the conflict to you, as it should: relative to Stefano's version, Jimin and Minsu really did change the same line in different ways. |
 | Applying two teammates who each changed the file, on nearby lines | The second `apply` fails for that file (each diff is against the shared base, not against the other teammate's version) and nothing is changed. Merge those two by hand, or ask one teammate to apply the other's code first and then apply theirs only. |
 | Applying Stefano's code, then Jimin's code that already includes it | The second `apply` fails for that file. Apply only the most recent link in the chain (Jimin's): it already contains Stefano's lines. |
-| Several records for one file | Tried newest first; the first one that gives a completely clean merge is used. |
+| Several records for one file | Only records from the two branches being merged count. They are tried newest first; the first one that gives a completely clean merge is used. |
 
-**Known limitation (three or more workers).** `resolve` uses a record from *any* worker for the conflicted file, not only from the branch being merged. Example: Jimin applied Stefano's code, but Minsu never did and rewrote the same line their own way. When the lead merges Stefano's branch and then Minsu's, `resolve` uses Jimin's record of Stefano's version as the base. Relative to that version only Minsu changed anything, so the merge is "clean" and takes Minsu's file, silently dropping Stefano's lines in that file (it reports "built on stefano's version"). With two workers this cannot happen, because the only records belong to the person whose branch is being merged. Until this is fixed, with three or more workers review each file `ctxflow resolve` reports as resolved (`git diff --cached <file>`) before committing.
+**Only records from the branches being merged are used.** Each record names the branch its applier was on, and `resolve` uses a record only when that branch is one side of the merge: the branch checked out, the branch being merged in (`origin/b` matches a record made on `b`), or the branch named in the merge message for `git pull <url> <branch>`. During a rebase, the branch being replayed counts. Without this, a record could be used for a branch that never applied that code: if Jimin applied Stefano's code but Minsu never did and rewrote the same line, merging Stefano and then Minsu would "cleanly" take Minsu's file and drop Stefano's lines. Now that conflict is left for you to merge. Records made on a detached HEAD, or by ctxflow before this change, have no branch and are not used: apply again to record one.
 
 ## Offline & Recovery
 

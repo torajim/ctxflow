@@ -287,3 +287,151 @@ describe("ctxflow resolve", () => {
     expect(fs.readFileSync(path.join(lead, "src/server.js"), "utf-8")).toContain("<<<<<<<");
   });
 });
+
+describe("ctxflow resolve with three workers", () => {
+  const SIG = "export function createServer() {";
+  const S_SIG = "export function createServer({ loginLimiter } = {}) {";
+  const J_SIG = "export function createServer({ loginLimiter, rateLimiter } = {}) {";
+  const M_SIG = "export function createServer({ loginLimiter, rateLimiter, cors } = {}) {";
+  const AUDITED = (s: string) => s.replace("  return handler;", "  return audited(handler);");
+
+  const read = (dir: string) => fs.readFileSync(path.join(dir, "src/server.js"), "utf-8");
+
+  async function share(dir: string, sid: string): Promise<void> {
+    setProjectRoot(dir);
+    publishChanges(sid);
+    await fullSync([sid]);
+  }
+
+  async function applyFrom(dir: string, me: string, from: { name: string; session_id: string }): Promise<void> {
+    setProjectRoot(dir);
+    await fullSync([me]);
+    const patch = readChanges(from.session_id)!.patch;
+    const result = applyPatch(patch);
+    expect(result.applied).toEqual(["src/server.js"]);
+    recordApplied(me, from, patch, result.applied);
+    await fullSync([me]);
+  }
+
+  function push(dir: string, branch: string): void {
+    git(dir, "add", "src");
+    git(dir, "commit", "-q", "-m", branch);
+    git(dir, "push", "-q", "origin", branch);
+  }
+
+  function lead(): string {
+    const dir = path.join(root, "lead");
+    git(root, "clone", "-q", remote, dir);
+    git(dir, "config", "user.email", "lead@test");
+    git(dir, "config", "user.name", "lead");
+    setProjectRoot(dir);
+    return dir;
+  }
+
+  function mergeConflicts(dir: string, branch: string): void {
+    expect(() => git(dir, "merge", "-q", "-m", `merge ${branch}`, `origin/${branch}`)).toThrow();
+  }
+
+  it("chain: each worker builds on the previous one, and every merge resolves", async () => {
+    const a = clone("a");
+    const b = clone("b");
+    const c = clone("c");
+    const s = startWorker(a, "stefano");
+    write(a, "src/server.js", AUDITED(SERVER.replace(SIG, S_SIG)));
+    await share(a, s);
+    const j = startWorker(b, "jimin");
+    await applyFrom(b, j, { name: "stefano", session_id: s });
+    write(b, "src/server.js", read(b).replace(S_SIG, J_SIG));
+    await share(b, j);
+    const m = startWorker(c, "minsu");
+    // Jimin's diff already contains Stefano's lines: Minsu applies only Jimin's.
+    await applyFrom(c, m, { name: "jimin", session_id: j });
+    write(c, "src/server.js", read(c).replace(J_SIG, M_SIG));
+    await share(c, m);
+    push(a, "a");
+    push(b, "b");
+    push(c, "c");
+
+    const l = lead();
+    git(l, "merge", "-q", "origin/a");
+    mergeConflicts(l, "b");
+    expect(resolveConflicts()).toEqual({ resolved: [{ file: "src/server.js", from: "stefano" }], unresolved: [] });
+    git(l, "commit", "-q", "--no-edit");
+    mergeConflicts(l, "c");
+    expect(resolveConflicts()).toEqual({ resolved: [{ file: "src/server.js", from: "jimin" }], unresolved: [] });
+    expect(read(l)).toBe(AUDITED(SERVER.replace(SIG, M_SIG)));
+  });
+
+  it("does not use another worker's record for a branch that never applied that code", async () => {
+    const a = clone("a");
+    const b = clone("b");
+    const c = clone("c");
+    const s = startWorker(a, "stefano");
+    write(a, "src/server.js", AUDITED(SERVER.replace(SIG, S_SIG)));
+    await share(a, s);
+    const j = startWorker(b, "jimin");
+    await applyFrom(b, j, { name: "stefano", session_id: s });
+    // Minsu never applied Stefano's code and rewrites the same line.
+    const m = startWorker(c, "minsu");
+    write(c, "src/server.js", SERVER.replace(SIG, "export function createServer(opts) {"));
+    await share(c, m);
+    push(a, "a");
+    push(c, "c");
+
+    const l = lead();
+    git(l, "merge", "-q", "origin/a");
+    mergeConflicts(l, "c");
+    // Jimin's record of Stefano's version would "cleanly" drop Stefano's lines here.
+    expect(resolveConflicts()).toEqual({ resolved: [], unresolved: ["src/server.js"] });
+    expect(read(l)).toContain("<<<<<<<");
+    expect(read(l)).toContain("return audited(handler);");
+  });
+
+  it("leaves a real conflict between two workers who built on the same code", async () => {
+    const a = clone("a");
+    const b = clone("b");
+    const c = clone("c");
+    const s = startWorker(a, "stefano");
+    write(a, "src/server.js", SERVER.replace(SIG, S_SIG));
+    await share(a, s);
+    const j = startWorker(b, "jimin");
+    await applyFrom(b, j, { name: "stefano", session_id: s });
+    write(b, "src/server.js", read(b).replace(S_SIG, J_SIG));
+    await share(b, j);
+    const m = startWorker(c, "minsu");
+    await applyFrom(c, m, { name: "stefano", session_id: s });
+    write(c, "src/server.js", read(c).replace(S_SIG, "export function createServer({ loginLimiter, cors } = {}) {"));
+    await share(c, m);
+    push(a, "a");
+    push(b, "b");
+    push(c, "c");
+
+    const l = lead();
+    git(l, "merge", "-q", "origin/a");
+    mergeConflicts(l, "b");
+    expect(resolveConflicts().resolved).toHaveLength(1);
+    git(l, "commit", "-q", "--no-edit");
+    mergeConflicts(l, "c");
+    expect(resolveConflicts()).toEqual({ resolved: [], unresolved: ["src/server.js"] });
+  });
+
+  it("finds the branch from the merge message when it was pulled by URL", async () => {
+    const a = clone("a");
+    const b = clone("b");
+    const s = startWorker(a, "stefano");
+    write(a, "src/server.js", SERVER.replace(SIG, S_SIG));
+    await share(a, s);
+    const j = startWorker(b, "jimin");
+    await applyFrom(b, j, { name: "stefano", session_id: s });
+    write(b, "src/server.js", read(b).replace(S_SIG, J_SIG));
+    await share(b, j);
+    push(a, "a");
+    push(b, "b");
+
+    const l = lead();
+    git(l, "pull", "-q", "--no-rebase", a, "a");
+    expect(() => git(l, "pull", "-q", "--no-rebase", b, "b")).toThrow();
+    expect(resolveConflicts()).toEqual({ resolved: [{ file: "src/server.js", from: "stefano" }], unresolved: [] });
+    expect(read(l)).toContain(J_SIG);
+  });
+});

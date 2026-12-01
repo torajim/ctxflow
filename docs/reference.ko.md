@@ -15,7 +15,7 @@
 | `ctxflow cleanup` | 비활성 워커 및 완료 태스크 정리 |
 | `ctxflow diff <팀원> [경로...]` | 팀원의 커밋 전 변경 보기 |
 | `ctxflow apply <팀원> [경로...]` | 팀원의 커밋 전 변경을 내 작업 트리에 그대로 적용 |
-| `ctxflow resolve` | 충돌 난 `git merge` 뒤에, `ctxflow apply`로 가져온 팀원 버전을 기준으로 파일을 다시 머지. ctxflow 세션 없이도 저장소의 어느 클론에서나 동작 |
+| `ctxflow resolve` | 충돌 난 `git merge` 뒤에, 머지 중인 두 브랜치에서 `ctxflow apply`로 가져온 팀원 버전을 기준으로 파일을 다시 머지. ctxflow 세션 없이도 저장소의 어느 클론에서나 동작 |
 | `ctxflow init [--marketplace <owner/repo>]` | 저장소를 팀용으로 설정: `.claude/settings.json`, `ctxflow.config.json`, `.gitignore` 항목 작성. git 저장소 안에서만 동작하며, remote가 없거나 `user.name`이 없으면 경고 |
 | `ctxflow debug-hooks` | hook 설정 확인 및 주입될 컨텍스트 미리보기 |
 

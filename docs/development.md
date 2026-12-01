@@ -14,7 +14,7 @@ The repository is also the plugin marketplace:
 .claude-plugin/marketplace.json    # marketplace "ctxflow", lists ./plugin
 plugin/
 ├── .claude-plugin/plugin.json
-├── bin/ctxflow                    # launcher, on the Bash tool's PATH
+├── bin/ctxflow                    # launcher; the SessionStart hook puts it first on the Bash tool's PATH
 ├── lib/ctxflow.mjs                # src/ bundled with its dependencies (generated)
 ├── hooks/hooks.json               # SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop
 ├── commands/                      # /ctxflow:start, join, status, stop, resolve, init

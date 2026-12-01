@@ -14,7 +14,7 @@ npm test             # 테스트 실행 (vitest)
 .claude-plugin/marketplace.json    # 마켓플레이스 "ctxflow", ./plugin을 등록
 plugin/
 ├── .claude-plugin/plugin.json
-├── bin/ctxflow                    # 실행 스크립트, Bash 도구의 PATH에 올라감
+├── bin/ctxflow                    # 실행 스크립트, SessionStart 훅이 Bash 도구의 PATH 맨 앞에 올림
 ├── lib/ctxflow.mjs                # src/와 의존성을 묶은 번들 (자동 생성)
 ├── hooks/hooks.json               # SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop
 ├── commands/                      # /ctxflow:start, join, status, stop, resolve, init

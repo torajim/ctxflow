@@ -16,10 +16,10 @@
 | `ctxflow diff <teammate> [paths...]` | Show a teammate's uncommitted changes |
 | `ctxflow apply <teammate> [paths...]` | Apply a teammate's uncommitted changes to your working tree, unchanged |
 | `ctxflow resolve` | After a conflicted `git merge`, re-merge files against the teammate versions applied with `ctxflow apply`. Works in any clone of the repository, with or without a ctxflow session |
-| `ctxflow init [--marketplace <owner/repo>]` | Set the repository up for the team: writes `.claude/settings.json`, `ctxflow.config.json` and a `.gitignore` entry |
+| `ctxflow init [--marketplace <owner/repo>]` | Set the repository up for the team: writes `.claude/settings.json`, `ctxflow.config.json` and a `.gitignore` entry. Must run inside a git repository; warns if it has no remote or `user.name` is unset |
 | `ctxflow debug-hooks` | Verify hook setup and preview injected context |
 
-Claude runs these through its Bash tool: the plugin puts `ctxflow` on that tool's `PATH`. To run one yourself, type it after `!` in Claude Code, or use the `/ctxflow:*` slash commands.
+Claude runs these through its Bash tool: the plugin puts `ctxflow` first on that tool's `PATH` when a session starts, ahead of any older global install. To run one yourself, type it after `!` in Claude Code, or use the `/ctxflow:*` slash commands.
 
 ## Internal commands (used by hooks)
 

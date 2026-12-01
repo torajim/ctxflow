@@ -46,6 +46,29 @@ A conflict warning appears when workers who are `working` or `idle` (between tur
 
 This means **N workers can sync simultaneously with zero merge conflicts**.
 
+## Sharing Code and Resolving Conflicts
+
+ctxflow keeps code conflicts small in three steps:
+
+1. **Share.** Each worker's uncommitted diff against the shared base (where their branch left the default branch) is published as `changes/{session-id}.patch`. Teammates read it with `ctxflow diff <teammate>`, and before Claude edits a file it is shown the teammates' changes to that file.
+2. **Apply.** `ctxflow apply <teammate>` puts that teammate's lines into your working tree unchanged, file by file, and records exactly which version it applied (`applied/{session-id}.json`, synced on the `ctxflow` branch). Identical lines on two branches merge cleanly in git.
+3. **Resolve.** If you then had to change one of those lines too (say, add a parameter to a signature the teammate just changed), git still conflicts at merge time, because it compares both branches with the old common ancestor. After a conflicted `git merge`, `ctxflow resolve` re-merges each conflicted file using the recorded teammate version as the merge base (`git merge-file`). A file is resolved only if that merge is completely clean; otherwise it is left exactly as git left it.
+
+### With three or more workers
+
+Nothing in the design is limited to two people. Every worker publishes their own diff, every `apply` adds a record, and `resolve` looks at the records of all workers. What changes with more people is which records apply to a given merge. This is the behavior today, checked with three workers (Stefano, Jimin, Minsu) on the same line of one file:
+
+| Situation | What happens |
+|---|---|
+| Conflict warning | One warning per file, listing every live worker who edited it within `conflictWindowMs`. |
+| **Chain:** Jimin applies Stefano's code and extends it, Minsu applies Jimin's and extends it further | Works. Jimin's diff is taken against the shared base, so it already contains Stefano's lines: Minsu applies **only Jimin's**. Merging the three branches in order, `resolve` settles the conflict on the second merge and again on the third. |
+| **Fan-out:** Jimin and Minsu both apply Stefano's code, then each change the same line differently | `resolve` leaves the conflict to you, as it should: relative to Stefano's version, Jimin and Minsu really did change the same line in different ways. |
+| Applying two teammates who each changed the file, on nearby lines | The second `apply` fails for that file (each diff is against the shared base, not against the other teammate's version) and nothing is changed. Merge those two by hand, or ask one teammate to apply the other's code first and then apply theirs only. |
+| Applying Stefano's code, then Jimin's code that already includes it | The second `apply` fails for that file. Apply only the most recent link in the chain (Jimin's): it already contains Stefano's lines. |
+| Several records for one file | Tried newest first; the first one that gives a completely clean merge is used. |
+
+**Known limitation (three or more workers).** `resolve` uses a record from *any* worker for the conflicted file, not only from the branch being merged. Example: Jimin applied Stefano's code, but Minsu never did and rewrote the same line their own way. When the lead merges Stefano's branch and then Minsu's, `resolve` uses Jimin's record of Stefano's version as the base. Relative to that version only Minsu changed anything, so the merge is "clean" and takes Minsu's file, silently dropping Stefano's lines in that file (it reports "built on stefano's version"). With two workers this cannot happen, because the only records belong to the person whose branch is being merged. Until this is fixed, with three or more workers review each file `ctxflow resolve` reports as resolved (`git diff --cached <file>`) before committing.
+
 ## Offline & Recovery
 
 | Scenario | Behavior | Recovery |

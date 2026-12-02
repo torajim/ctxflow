@@ -59,7 +59,7 @@ Stefano와 Jimin은 작은 팀 앱([`demo/teamtodo`](demo/teamtodo): HTTP API, S
 
 > **Jimin:** Add a weekly report: create src/report.js exporting completionByUser(db), which returns [{ email, total, done, rate }] for every user that has todos, using a single SQL query over the users and todos tables. Add tests in test/report.test.js.
 
-**어디서 부딪히나.** 리포트는 `todos`와 `users`를 조인해야 하는데, 그 조인 컬럼이 바로 Stefano가 이름을 바꾸는 컬럼입니다. Stefano의 "그 컬럼을 쓰는 다른 모든 곳"은 그의 클론에 아직 없는 파일까지 고칠 수 없고, 리포트는 새 파일이라 git은 아무 말 없이 머지합니다.
+**어디서 부딪히나.** 리포트는 `todos`와 `users`를 조인해야 하는데, 그 조인 컬럼이 바로 Stefano가 이름을 바꾸는 컬럼입니다. Stefano의 "그 컬럼을 쓰는 다른 모든 곳"은 Stefano의 클론에 아직 없는 파일까지 고칠 수 없고, 리포트는 새 파일이라 git은 아무 말 없이 머지합니다.
 
 | | 머지 후 결과 |
 |---|---|

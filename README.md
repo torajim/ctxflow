@@ -59,7 +59,7 @@ We ran each scenario twice with the same prompts, once with plain git and once w
 
 > **Jimin:** Add a weekly report: create src/report.js exporting completionByUser(db), which returns [{ email, total, done, rate }] for every user that has todos, using a single SQL query over the users and todos tables. Add tests in test/report.test.js.
 
-**How they collide.** The report has to join `todos` to `users`, and the join column is the one Stefano is renaming. Stefano's "anything else that uses it" can't cover a file that doesn't exist yet in his clone, and the report is a new file, so git merges it without a word.
+**How they collide.** The report has to join `todos` to `users`, and the join column is the one Stefano is renaming. Stefano's "anything else that uses it" can't cover a file that doesn't exist yet in Stefano's clone, and the report is a new file, so git merges it without a word.
 
 | | Result after the merge |
 |---|---|

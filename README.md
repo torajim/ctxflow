@@ -36,16 +36,50 @@ Each teammate then does steps 1 to 3 (clone the repo in step 3), runs `claude` i
 
 ## See it in action
 
-Stefano and Jimin work in separate clones, each with their own Claude Code, on branches that are merged at the end. We ran three everyday situations twice with the same prompts, once with plain git and once with ctxflow:
+Stefano and Jimin work on a small team app ([`demo/teamtodo`](demo/teamtodo): an HTTP API, SQLite and a web client) in separate clones, each with their own Claude Code, on branches that a lead merges at the end. In every scenario Stefano's Claude gets its request first. While that work is still uncommitted, Jimin's Claude gets a request of its own. Nobody commits, pulls or sends a message in between, so Jimin's checkout still has the old code.
 
-| Situation | Plain git | With ctxflow |
-|---|---|---|
-| 1. Backend moves login from cookies to JWT while the web client is being written | Merges cleanly. **Login is broken**: every call after login gets `401` | Client was written for JWT on top of Stefano's code. Login works, 8 of 8 tests pass |
-| 2. One person renames a DB column while another writes a report on that table | Merges cleanly. **The report crashes**: `no such column: t.user_id` | Report is built on the renamed column. No fallback code, 5 of 5 tests pass |
-| 3. Both add rate limiting to the same API | **4 files in conflict**, including two competing rate limiter modules | Separate modules. The one line both had to change is settled by `/ctxflow:resolve`; 19 of 19 tests pass |
+We ran each scenario twice with the same prompts, once with plain git and once with ctxflow. These are the exact prompts that were typed.
 
+### 1. The backend moves login to JWT while the web client is being written
 
-The difference: each Claude sees its teammate's **uncommitted code**, not just their notes, builds on it with `ctxflow apply`, and `/ctxflow:resolve` finishes merges where both sides changed the same line. Real, unedited captures of every run are in [See it in action](docs/scenarios.md).
+> **Stefano:** We're adding a mobile app, so cookie sessions have to go. Switch the API's auth from the `sid` session cookie to JWT (HS256 with node:crypto, secret from JWT_SECRET, 1h expiry). POST /api/login should respond with { token }, and every protected route should read `Authorization: Bearer <token>`. Drop the cookie entirely. Update the tests.
+
+> **Jimin:** Build the web client in client/api.js: export login(email, password), getMe(), listTodos(), addTodo(title) and toggleTodo(id, done), using fetch against API_BASE. Base it on how the server in src/ handles auth. Accept an optional baseUrl in each function so it's testable from node. Add a short test in test/client.test.js.
+
+**How they collide.** Jimin's prompt says to follow the server's auth, but the server in Jimin's checkout still uses the `sid` cookie that Stefano is removing. The two changes touch different files (`src/` and `client/`), so git has nothing to flag.
+
+| | Result after the merge |
+|---|---|
+| Plain git | Jimin's Claude writes a cookie client. Merges cleanly, but **login is broken**: every call after login gets `401` |
+| With ctxflow | Jimin's Claude sees Stefano's uncommitted JWT switch, brings it in with `ctxflow apply` and writes the client for `Bearer` tokens. Login works, 8 of 8 tests pass |
+
+### 2. A DB column is renamed while a report is written on that table
+
+> **Stefano:** Todos are going to be shareable across a team, so "user_id" is the wrong name. Rename the todos.user_id column to owner_id everywhere: the schema in src/db.js (with a migration for existing databases that still have user_id), src/todos.js, and anything else that uses it. Keep the tests green.
+
+> **Jimin:** Add a weekly report: create src/report.js exporting completionByUser(db), which returns [{ email, total, done, rate }] for every user that has todos, using a single SQL query over the users and todos tables. Add tests in test/report.test.js.
+
+**How they collide.** The report has to join `todos` to `users`, and the join column is the one Stefano is renaming. Stefano's "anything else that uses it" can't cover a file that doesn't exist yet in his clone, and the report is a new file, so git merges it without a word.
+
+| | Result after the merge |
+|---|---|
+| Plain git | The report is written against `user_id`. Merges cleanly, but **the report crashes**: `no such column: t.user_id` |
+| With ctxflow | Jimin's Claude sees the rename in progress, applies it and writes the query against `owner_id`, with no fallback code for the old column. 5 of 5 tests pass |
+
+### 3. Both add rate limiting to the same API
+
+> **Stefano:** Security review flagged that POST /api/login can be brute-forced. Add rate limiting to login: at most 5 failed attempts per email per 15 minutes, then respond 429 with a Retry-After header. No new dependencies. Add tests.
+
+> **Jimin:** We're about to open the API to other clients. Add request rate limiting to the API: 60 requests per minute per client IP, respond 429 with a Retry-After header when exceeded. No new dependencies. Add tests.
+
+**How they collide.** These are two different features (failed logins per email, all requests per IP), but both Claudes reach for the same place: a `src/rateLimit.js` module wired into `createServer` in `src/server.js`, plus tests and a README note.
+
+| | Result after the merge |
+|---|---|
+| Plain git | **4 files in conflict** (`README.md`, `src/rateLimit.js`, `src/server.js`, `test/rateLimit.test.js`), including two competing rate limiter modules |
+| With ctxflow | Jimin's Claude applies Stefano's limiter unchanged, puts its own in a separate module and adds an `ipLimiter` option to Stefano's `createServer`. Git still stops on that one line, `/ctxflow:resolve` settles it, and 19 of 19 tests pass |
+
+The difference: each Claude sees its teammate's **uncommitted code**, not just their notes, builds on it with `ctxflow apply`, and `/ctxflow:resolve` finishes merges where both sides changed the same line. Real, unedited captures of every run are in [See it in action](docs/scenarios.md), and [`demo/scenarios`](demo/scenarios) has what you need to run them yourself.
 
 ## Documentation
 

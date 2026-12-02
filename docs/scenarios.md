@@ -18,6 +18,12 @@ What makes the difference is that each Claude sees its teammate's **uncommitted 
 
 Stefano switches the API from a session cookie to JWT `Bearer` tokens for an upcoming mobile app. Then Jimin asks Claude to write the web client, "based on how the server in `src/` handles auth". Jimin's checkout still has the cookie server.
 
+The exact prompts:
+
+> **Stefano:** We're adding a mobile app, so cookie sessions have to go. Switch the API's auth from the `sid` session cookie to JWT (HS256 with node:crypto, secret from JWT_SECRET, 1h expiry). POST /api/login should respond with { token }, and every protected route should read `Authorization: Bearer <token>`. Drop the cookie entirely. Update the tests.
+
+> **Jimin:** Build the web client in client/api.js: export login(email, password), getMe(), listTodos(), addTodo(title) and toggleTodo(id, done), using fetch against API_BASE. Base it on how the server in src/ handles auth. Accept an optional baseUrl in each function so it's testable from node. Add a short test in test/client.test.js.
+
 **Plain git.** Jimin's Claude reads the cookie code and builds a cookie client. Git sees two unrelated files and merges without a word. The bug shows up only when someone logs in:
 
 <p align="center"><img src="assets/screenshots/scenarios/s1-plain-lead.png" alt="After merging, git reports no conflicts but the web client gets 401 and tests fail" width="820" /></p>
@@ -32,6 +38,12 @@ Stefano switches the API from a session cookie to JWT `Bearer` tokens for an upc
 
 Stefano renames `todos.user_id` to `owner_id` (with a migration). Then Jimin asks for a weekly completion report written as one SQL query over `users` and `todos`.
 
+The exact prompts:
+
+> **Stefano:** Todos are going to be shareable across a team, so "user_id" is the wrong name. Rename the todos.user_id column to owner_id everywhere: the schema in src/db.js (with a migration for existing databases that still have user_id), src/todos.js, and anything else that uses it. Keep the tests green.
+
+> **Jimin:** Add a weekly report: create src/report.js exporting completionByUser(db), which returns [{ email, total, done, rate }] for every user that has todos, using a single SQL query over the users and todos tables. Add tests in test/report.test.js.
+
 **Plain git.** The report is written against `user_id`, which no longer exists after the merge:
 
 <p align="center"><img src="assets/screenshots/scenarios/s2-plain-lead.png" alt="After merging, the weekly report fails with no such column: t.user_id" width="820" /></p>
@@ -45,6 +57,12 @@ Stefano renames `todos.user_id` to `owner_id` (with a migration). Then Jimin ask
 ## 3. Duplicate work: rate limiting
 
 A security review asks Stefano to rate-limit failed logins. The same day, Jimin is asked to add API-wide rate limiting before opening the API to partners.
+
+The exact prompts:
+
+> **Stefano:** Security review flagged that POST /api/login can be brute-forced. Add rate limiting to login: at most 5 failed attempts per email per 15 minutes, then respond 429 with a Retry-After header. No new dependencies. Add tests.
+
+> **Jimin:** We're about to open the API to other clients. Add request rate limiting to the API: 60 requests per minute per client IP, respond 429 with a Retry-After header when exceeded. No new dependencies. Add tests.
 
 **Plain git.** Both Claudes create `src/rateLimit.js` with different designs and both rewire `src/server.js`:
 

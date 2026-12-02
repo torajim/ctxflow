@@ -18,6 +18,12 @@
 
 Stefano는 곧 나올 모바일 앱 때문에 API 인증을 세션 쿠키에서 JWT `Bearer` 토큰으로 바꿉니다. 이어서 Jimin은 Claude에게 웹 클라이언트를 만들어 달라고 하면서 "`src/` 서버의 인증 방식을 참고하라"고 합니다. Jimin의 체크아웃에는 아직 쿠키 서버가 있습니다.
 
+실제로 입력한 프롬프트(영어 원문):
+
+> **Stefano:** We're adding a mobile app, so cookie sessions have to go. Switch the API's auth from the `sid` session cookie to JWT (HS256 with node:crypto, secret from JWT_SECRET, 1h expiry). POST /api/login should respond with { token }, and every protected route should read `Authorization: Bearer <token>`. Drop the cookie entirely. Update the tests.
+
+> **Jimin:** Build the web client in client/api.js: export login(email, password), getMe(), listTodos(), addTodo(title) and toggleTodo(id, done), using fetch against API_BASE. Base it on how the server in src/ handles auth. Accept an optional baseUrl in each function so it's testable from node. Add a short test in test/client.test.js.
+
 **git만 사용.** Jimin의 Claude는 쿠키 코드를 읽고 쿠키 기반 클라이언트를 만듭니다. git 입장에서는 서로 다른 파일이라 아무 말 없이 머지됩니다. 문제는 누군가 로그인할 때 드러납니다.
 
 <p align="center"><img src="assets/screenshots/scenarios/s1-plain-lead.png" alt="머지 후 git은 충돌이 없다고 하지만 웹 클라이언트가 401을 받고 테스트가 실패하는 화면" width="820" /></p>
@@ -32,6 +38,12 @@ Stefano는 곧 나올 모바일 앱 때문에 API 인증을 세션 쿠키에서 
 
 Stefano는 `todos.user_id`를 `owner_id`로 바꿉니다(마이그레이션 포함). 이어서 Jimin은 `users`와 `todos`를 SQL 한 번으로 묶는 주간 완료율 리포트를 요청합니다.
 
+실제로 입력한 프롬프트(영어 원문):
+
+> **Stefano:** Todos are going to be shareable across a team, so "user_id" is the wrong name. Rename the todos.user_id column to owner_id everywhere: the schema in src/db.js (with a migration for existing databases that still have user_id), src/todos.js, and anything else that uses it. Keep the tests green.
+
+> **Jimin:** Add a weekly report: create src/report.js exporting completionByUser(db), which returns [{ email, total, done, rate }] for every user that has todos, using a single SQL query over the users and todos tables. Add tests in test/report.test.js.
+
 **git만 사용.** 리포트가 `user_id` 기준으로 작성되어, 머지 후에는 없는 컬럼을 찾습니다.
 
 <p align="center"><img src="assets/screenshots/scenarios/s2-plain-lead.png" alt="머지 후 주간 리포트가 no such column: t.user_id로 실패하는 화면" width="820" /></p>
@@ -45,6 +57,12 @@ Stefano는 `todos.user_id`를 `owner_id`로 바꿉니다(마이그레이션 포�
 ## 3. 중복 작업: 요청 제한
 
 보안 검토 결과 Stefano는 로그인 실패 횟수 제한을 맡습니다. 같은 날 Jimin은 파트너에게 API를 열기 전에 API 전체 요청 제한을 넣으라는 요청을 받습니다.
+
+실제로 입력한 프롬프트(영어 원문):
+
+> **Stefano:** Security review flagged that POST /api/login can be brute-forced. Add rate limiting to login: at most 5 failed attempts per email per 15 minutes, then respond 429 with a Retry-After header. No new dependencies. Add tests.
+
+> **Jimin:** We're about to open the API to other clients. Add request rate limiting to the API: 60 requests per minute per client IP, respond 429 with a Retry-After header when exceeded. No new dependencies. Add tests.
 
 **git만 사용.** 두 Claude가 각자 다른 설계로 `src/rateLimit.js`를 만들고, 둘 다 `src/server.js`를 고칩니다.
 

@@ -19,7 +19,7 @@
 | `ctxflow init [--marketplace <owner/repo>]` | Set the repository up for the team: writes `.claude/settings.json`, `ctxflow.config.json` and a `.gitignore` entry. Must run inside a git repository; warns if it has no remote or `user.name` is unset |
 | `ctxflow debug-hooks` | Verify hook setup and preview injected context |
 
-Claude runs these through its Bash tool: the plugin puts `ctxflow` first on that tool's `PATH` when a session starts, ahead of any older global install. To run one yourself, type it after `!` in Claude Code, or use the `/ctxflow:*` slash commands.
+Claude runs these through its Bash tool: the plugin puts `ctxflow` first on that tool's `PATH` when a session starts, ahead of any older global install. To run one yourself, type it after `!` in Claude Code, or use the `/ctxflow:*` slash commands. Run from a subdirectory, the commands still work on the git repository root.
 
 ## Internal commands (used by hooks)
 
@@ -27,14 +27,14 @@ Claude runs these through its Bash tool: the plugin puts `ctxflow` first on that
 |---------|-------------|
 | `ctxflow context --format <hook\|text>` | Generate context output |
 | `ctxflow on-edit --file <path>` | Record a file change |
-| `ctxflow on-session-start` | Bind a new Claude session to its ctxflow session, or ask Claude to join in a team repo |
+| `ctxflow on-session-start` | Give a joined Claude session its context, or ask Claude to join in a team repo. It binds nothing: `start` and `join` do that |
 | `ctxflow on-session-end` | Mark worker as idle |
 
 ## Identity
 
 Teammates see each worker by `git config user.name` in their clone. Set it before Claude joins; ctxflow stops with a message if it is empty.
 
-Each Claude Code session joins on its own (its ID is bound to the ctxflow session in `.ctxflow/bindings/`), so several Claude sessions can work in one clone.
+A clone has one ctxflow session per person. `ctxflow start` refuses a second one and points at `ctxflow join <task-id>`. A new Claude session in the same clone (after `/clear`, or in another window) runs that to attach to the running session; its ID is bound to it in `.ctxflow/bindings/`. To work on two tasks at once, use a second clone or a git worktree.
 
 ## Configuration
 

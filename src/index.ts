@@ -3,7 +3,7 @@
 import { Command } from "commander";
 import chalk from "chalk";
 import fs from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -13,7 +13,7 @@ import {
   listTasks,
   updateTaskStatus,
   getWorker,
-  saveWorker,
+  leaveTask,
   createWorker,
   listWorkers,
   getTaskParticipants,
@@ -76,6 +76,7 @@ program
   .argument("<description...>", "Task description")
   .action(async (descParts: string[]) => {
     try {
+      useRepositoryRoot();
       ensureDirs();
       const description = descParts.join(" ");
 
@@ -96,6 +97,7 @@ program
   .description("List all active tasks and participants")
   .action(async () => {
     try {
+    useRepositoryRoot();
     ensureDirs();
     await refreshFromRemote();
     const tasks = listTasks();
@@ -141,6 +143,7 @@ program
   .command("status")
   .description("Show daemon and session status")
   .action(async () => {
+    useRepositoryRoot();
     ensureDirs();
     const { isDaemonRunning } = await import("./daemon.js");
     const running = isDaemonRunning();
@@ -186,6 +189,7 @@ program
   .option("--session <id>", "Session ID to stop")
   .action(async (opts: { session?: string }) => {
     try {
+    useRepositoryRoot();
     ensureDirs();
 
     let sessionId = opts.session ?? getCurrentSessionId();
@@ -235,9 +239,8 @@ program
       }
     }
 
-    worker.status = "disconnected";
-    worker.task_id = null;
-    saveWorker(worker);
+    // Under the worker lock, so a heartbeat the daemon is writing can't undo it
+    leaveTask(sessionId);
 
     // Publish the final state so teammates see this worker leave right away
     if (await hasGitRemote()) {
@@ -269,6 +272,7 @@ program
   .argument("<task-id>", "Task ID to join")
   .action(async (taskId: string) => {
     try {
+      useRepositoryRoot();
       ensureDirs();
       await ensureGitSetup();
       await refreshFromRemote();
@@ -297,6 +301,7 @@ program
   .description("Remove disconnected workers and done tasks")
   .action(async () => {
     try {
+    useRepositoryRoot();
     ensureDirs();
     await refreshFromRemote();
     const removed: string[] = [];
@@ -638,6 +643,7 @@ program
   .description("Test hook setup and output")
   .action(async () => {
     try {
+      useRepositoryRoot();
       ensureDirs();
 
       const sessionId = getCurrentSessionId();
@@ -733,8 +739,15 @@ function findActiveSessionForUser(me: string): { sessionId: string; worker: Retu
 async function startNewTask(me: string, description: string): Promise<void> {
   const existing = findActiveSessionForUser(me);
   if (existing) {
+    const taskId = existing.worker?.task_id;
     console.log(chalk.yellow(`\nAlready in an active session: ${existing.sessionId} (${me})`));
-    console.log(chalk.dim(`Run 'ctxflow stop' first to leave the current session.\n`));
+    if (taskId) {
+      const task = getTask(taskId);
+      console.log(chalk.dim(`Its task: "${task?.description ?? taskId}" (${taskId}).`));
+      console.log(chalk.dim(`To continue it in this session, run 'ctxflow join ${taskId}'. To start something else, run 'ctxflow stop' first.\n`));
+    } else {
+      console.log(chalk.dim(`Run 'ctxflow stop' first to leave the current session.\n`));
+    }
     return;
   }
 
@@ -770,8 +783,14 @@ async function joinExistingTask(
   const existing = findActiveSessionForUser(me);
   if (existing) {
     if (existing.worker?.task_id === taskId) {
-      console.log(chalk.yellow(`\nAlready in this task: ${existing.sessionId} (${me})`));
-      console.log(chalk.dim(`Session is still active. No action needed.\n`));
+      // Typically a new Claude session in the same clone (after /clear, or a second
+      // window): attach it to the running session, or its hooks would see nothing.
+      bindInvokingClaudeSession(existing.sessionId);
+      // Also brings back a daemon that died since (it keeps the session's heartbeat)
+      startDaemonForSession(existing.sessionId);
+      console.log(chalk.green(`\nJoined task: ${taskDescription}`));
+      console.log(chalk.dim(`Continuing this clone's session ${existing.sessionId} (${me}).\n`));
+      printSessionInstructions(existing.sessionId);
       return;
     }
     console.log(chalk.yellow(`\nAlready in an active session: ${existing.sessionId} (${me})`));
@@ -856,6 +875,24 @@ async function gitToplevel(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Point a command run from a shell at the repository root. Claude's Bash tool keeps the
+ * directory it last cd'd into, so without this `ctxflow start` run from a subdirectory
+ * would create a second .ctxflow there that the hooks never find.
+ */
+function useRepositoryRoot(): void {
+  let root: string | null = null;
+  try {
+    root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim() || null;
+  } catch {
+    // Not a git repository
+  }
+  setProjectRoot(root ?? findProjectRoot(process.cwd()) ?? process.cwd());
 }
 
 /**
@@ -998,6 +1035,7 @@ function startDaemonForSession(sessionId: string): void {
     process.execPath,
     [fileURLToPath(import.meta.url), "daemon"],
     {
+      cwd: getProjectRoot(),
       detached: true,
       stdio: "ignore",
     },

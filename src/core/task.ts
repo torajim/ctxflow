@@ -378,6 +378,17 @@ export function setWorkerStatus(sessionId: string, status: Worker["status"]): vo
   });
 }
 
+/** Mark a worker as having left its task (`ctxflow stop`). */
+export function leaveTask(sessionId: string): void {
+  withLock(`worker-${sessionId}`, () => {
+    const worker = getWorker(sessionId);
+    if (!worker) return;
+    worker.status = "disconnected";
+    worker.task_id = null;
+    saveWorker(worker);
+  });
+}
+
 export function addFileChange(
   sessionId: string,
   filePath: string,

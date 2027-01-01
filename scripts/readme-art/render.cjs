@@ -85,12 +85,7 @@ h1{margin:0 0 8px;font-size:34px;color:${c.h};letter-spacing:-.4px}
 </div>
 <div class="why"><div class="lbl">${t.why}</div><img src="file://${path.join(shots, 's1-ctx-jimin.png')}"></div>
 </div>
-<script>
-for (const el of document.querySelectorAll('.crop')) {
-  const img = el.querySelector('img'), w = +getComputedStyle(el).getPropertyValue('--w');
-  const k = el.clientWidth / w; img.style.width = (img.naturalWidth * k) + 'px';
-}
-</script></body></html>`;
+</body></html>`;
 }
 
 function social() {
@@ -118,7 +113,15 @@ code span{color:#a5b4fc}
     const f = path.join(tmp, 'p.html');
     fs.writeFileSync(f, html);
     await page.goto('file://' + f);
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map((i) => i.decode()));
+      // Scale each cropped capture so its left --w pixels fill the box.
+      for (const el of document.querySelectorAll('.crop')) {
+        const img = el.querySelector('img'), w = +getComputedStyle(el).getPropertyValue('--w');
+        img.style.width = (img.naturalWidth * el.clientWidth / w) + 'px';
+      }
+    });
     await page.waitForTimeout(200);
     await (await page.$(sel)).screenshot({ path: path.join(out, file), omitBackground: true });
     await page.close();

@@ -7,7 +7,7 @@
 - **One-line install.** A Claude Code plugin with a bundled CLI: no npm, no build step.
 - **Nothing to learn.** Commit one settings file and every teammate's Claude joins ctxflow by itself on their first request.
 - **Zero config.** Detects the git remote, creates the sync channel and starts syncing on first use.
-- **Session-based.** Each Claude Code session gets its own ctxflow session ID, so even the same user can run several tasks at once.
+- **One session per person per clone.** A clone has one ctxflow session, under your `git config user.name`. Every Claude session in that clone (after `/clear`, or in a second window) attaches to it with `ctxflow join`. To work on two tasks at once, use a second clone or a git worktree.
 - **Local-first.** Works offline, syncs when network is available.
 - **No merge conflicts by design.** Each worker writes only to their own files (keyed by session ID) — structural conflict elimination.
 - **Teammates' code, not just their notes.** Each worker's uncommitted diff is shared too. Claude reads it with `ctxflow diff`, builds on it with `ctxflow apply`, and sees a teammate's changes to a file right before it edits that file.

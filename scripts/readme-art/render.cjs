@@ -18,20 +18,20 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = req('pla
 
 const text = {
   en: {
-    title: 'Two Claudes, two clones, nothing committed. Then the lead merges.',
-    sub: "Stefano's Claude is moving login from cookies to JWT. Jimin's Claude is asked to write the web client.",
-    plain: 'Plain git', ctx: 'With ctxflow',
-    bad: 'No conflicts, broken login', good: 'No conflicts, login works',
-    why: "<b>Why it worked:</b> Jimin's Claude saw Stefano's <b>uncommitted</b> code and built on it.",
+    title: 'Same prompts, very different results',
+    sub: 'Stefano is moving login from cookies to JWT. Jimin is not aware of it and asks for a web client.',
+    plain: 'Git only', ctx: 'With ctxflow',
+    bad: "No conflicts, but login doesn't work", good: 'No conflicts, and login works',
+    why: "Jimin's Claude saw Stefano's <b>uncommitted</b> code and wrote the client to fit it.",
     tagline: "Every teammate's Claude sees what the others are building, <em>uncommitted code included</em>.",
     blurb: 'A Claude Code plugin that syncs context and in-progress diffs through your git remote, so parallel branches still fit together when you merge.',
   },
   ko: {
-    title: 'Claude 둘, 클론 둘, 커밋은 아직 없음. 그리고 리드가 머지합니다.',
-    sub: 'Stefano의 Claude는 로그인을 쿠키에서 JWT로 바꾸는 중이고, Jimin의 Claude는 웹 클라이언트를 만들라는 요청을 받습니다.',
-    plain: 'git만 사용', ctx: 'ctxflow 사용',
-    bad: '충돌 없음, 로그인 고장', good: '충돌 없음, 로그인 정상',
-    why: '<b>비결:</b> Jimin의 Claude가 Stefano의 <b>커밋하지 않은</b> 코드를 보고 그 위에서 작업했습니다.',
+    title: '프롬프트는 같은데, 결과는 이렇게 다릅니다',
+    sub: 'Stefano는 로그인을 쿠키에서 JWT로 바꾸는 중이고, Jimin은 그걸 모른 채 웹 클라이언트를 만들어 달라고 시켰습니다.',
+    plain: 'git만 쓰면', ctx: 'ctxflow를 쓰면',
+    bad: 'conflict은 없는데 로그인이 안 됩니다', good: 'conflict도 없고 로그인도 됩니다',
+    why: 'Jimin의 Claude가 Stefano의 <b>commit 전</b> 코드를 보고 거기에 맞춰서 짰습니다.',
   },
 };
 const themes = {
